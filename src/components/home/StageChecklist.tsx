@@ -15,8 +15,7 @@ export default function StageChecklist() {
 
   return (
     <section className="mx-4 rounded-2xl border border-border bg-white p-5">
-      {/* سربرگ چک‌لیست: عنوان سمت راست، شمارنده سمت چپ */}
-      <div className="flex items-center justify-between">
+       <div className="flex items-center justify-between">
         <h3 className="text-sm font-extrabold text-forest-950">
           برای تکمیل این مرحله
         </h3>
@@ -29,7 +28,6 @@ export default function StageChecklist() {
       <ul className="mt-4 flex flex-col gap-3.5">
         {checklistItems.map((item) => (
           <li key={item.label} className="flex items-center gap-3">
-            {/* دایره وضعیت: انجام‌شده = سبز پر با تیک سفید، انجام‌نشده = حلقه خالی */}
             <span
               className={
                 "flex size-6 shrink-0 items-center justify-center rounded-full " +

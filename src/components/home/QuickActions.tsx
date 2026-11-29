@@ -34,8 +34,7 @@ export default function QuickActions({ onNewRequest }: QuickActionsProps) {
             hover:scale-[1.01] active:scale-[0.98]
           "
         >
-          {/* متن‌ها: در RTL اولین فرزند سمت راست می‌افتد */}
-          <span className="flex flex-col items-start gap-1">
+            <span className="flex flex-col items-start gap-1">
             <span className="text-sm font-extrabold text-forest-950">
               {action.title}
             </span>
@@ -44,8 +43,7 @@ export default function QuickActions({ onNewRequest }: QuickActionsProps) {
             </span>
           </span>
 
-          {/* مربع آیکون: سمت چپ */}
-          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-forest-50 text-forest-700">
+           <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-forest-50 text-forest-700">
             <action.icon size={20} strokeWidth={2.2} />
           </span>
         </button>

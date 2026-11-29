@@ -62,7 +62,7 @@ export default function WelcomeSection({ onNewRequest }: WelcomeSectionProps) {
 
         {/* تیتر کارت */}
         <h2 className="mt-4 text-xl font-extrabold text-white">
-          فرتاک درخواست شما را پیدا می‌کند
+         فرم درخواست نهاده گندم
         </h2>
 
         {/* توضیح کارت */}
@@ -71,9 +71,7 @@ export default function WelcomeSection({ onNewRequest }: WelcomeSectionProps) {
           خدمات را مشخص کنید.
         </p>
 
-        {/* دکمه سفید تمام‌عرض — در RTL «جهت جلو» سمت چپ است
-            گام ۵: با کلیک، App صفحهٔ فرم درخواست را باز می‌کند */}
-        <button
+              <button
           type="button"
           onClick={onNewRequest}
           className="
@@ -83,7 +81,7 @@ export default function WelcomeSection({ onNewRequest }: WelcomeSectionProps) {
             hover:scale-[1.02] active:scale-[0.98]
           "
         >
-          تکمیل فرم درخواست
+          تکمیل فرم درخواست نهاده
           <ArrowLeft size={18} strokeWidth={2.4} />
         </button>
       </div>

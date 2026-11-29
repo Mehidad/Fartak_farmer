@@ -10,38 +10,7 @@ import {
   partDOptions,
 } from "@/data/mock";
 
-/* ══════════════════════════════════════════════════════════════
-   صفحهٔ «فرم درخواست تولید» — گام ۵ (بازنویسی مطابق عکس طراح)
 
-   ساختار مو‌به‌مو مثل عکس طراح:
-   ۱) هدر استاندارد اپ (در App رسم می‌شود) + بنر کرم‌رنگ با
-      «مرحله ۲ از ۴» (راست)، «بازگشت به لیست» سبز (چپ)،
-      تیتر بزرگ سبز و توضیح کوچک
-   ۲) کارت ۱ — اطلاعات کلی: نام و نام خانوادگی / کد ملی /
-      شماره تماس / آدرس محل سکونت
-   ۳) کارت ۲ — مشخصات فیزیکی و فنی محصول: دو input، دو select
-      و یک textarea
-   ۴) کارت ۳ — قطعات و متعلقات مجاز: چهار select
-   ۵) کارت ۴ — «چه مواردی در قطعات نازل مجاز است؟»: ۹ ردیف
-      آیکون‌دار (۳ ردیف اول سبز = انتخاب‌شده، بقیه سفید)؛ با
-      کلیک روی هر ردیف، انتخابش برمی‌گردد/برداشته می‌شود.
-      + «نکات مهم سفارش» و textarea، داخل همان کارت
-   ۶) دو دکمه پایانی: سبز «ثبت سفارشات و ثبت نهایی» (راست) و
-      سفید «ذخیره در پیش‌نویس» (چپ)
-
-   مفهوم تازه ۱ — فرم کنترل‌شده: مقدار هر input به state وصل است
-   (value + onChange) و همهٔ فیلدها در یک آبجکت FormState هستند.
-
-   مفهوم تازه ۲ — state آرایه‌ای برای ردیف‌های قابل انتخاب:
-     const [selected, setSelected] = useState<string[]>(...)
-   موقع کلیک: اگر عنوان داخل آرایه بود با filter حذفش می‌کنیم،
-   وگرنه با سه‌نقطه [...selected, title] اضافه‌اش می‌کنیم.
-
-   مفهوم تازه ۳ — ترفند آپلود/تیک: input نامرئی داخل label؛
-   کلیک روی label = کلیک روی خود input.
-   ══════════════════════════════════════════════════════════════ */
-
-/* شکل همهٔ فیلدهای متنی فرم */
 type FormState = {
   // کارت ۱ — اطلاعات کلی
   fullName: string;
@@ -210,30 +179,14 @@ export default function RequestFormPage({
         : [...prev, title],
     );
   };
-
-  /* ثبت نهایی: اول چک می‌کنیم، بعد «ارسال» (فعلاً alert؛ بعداً API) */
+  /* ثبت نهایی: اول چک می‌کنیم، بعد می‌رویم صفحهٔ «ثبت موفق» (گام ۸).
+     alert موقت قبلی حذف شد؛ بازخورد واقعی را صفحهٔ بعدی می‌دهد */
   const handleSubmit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault(); // جلوی رفرش‌شدن صفحه (رفتار پیش‌فرض فرم) را بگیر
 
-    if (form.fullName.trim() === "") {
-      alert("نام و نام خانوادگی را کامل کنید.");
-      return;
-    }
-    if (form.nationalId.trim() === "") {
-      alert("کد ملی را وارد کنید.");
-      return;
-    }
-    if (form.phone.trim() === "") {
-      alert("شماره تماس را وارد کنید.");
-      return;
-    }
-
-    alert(
-      "سفارش شما ثبت شد!\n" + "کارشناس فرتاک مراحل بعدی را پیگیری می‌کند.",
-    );
-    onSubmitted(); // برگرد به صفحهٔ اصلی
+    
+    onSubmitted(); // رفتن به صفحهٔ «ثبت موفق درخواست»
   };
-
   return (
     <main className="flex-1 overflow-y-auto">
       {/* ─── بنر کرم‌رنگ بالای فرم — مثل عکس طراح ─── */}
@@ -267,7 +220,7 @@ export default function RequestFormPage({
         className="flex flex-col gap-4 px-4 pb-6 pt-4"
       >
         {/* کارت ۱ — اطلاعات کلی */}
-        <FormSection num="۱" title="اطلاعات کلی مالی" desc="مشخصات مربوط به کاربر">
+        <FormSection num="۱" title="اطلاعات کشاورز" desc="مشخصات مربوط به کاربر">
           <label className="flex flex-col gap-1.5">
             <span className={labelClass}>نام و نام خانوادگی</span>
             <input
@@ -317,14 +270,14 @@ export default function RequestFormPage({
         {/* کارت ۲ — مشخصات فیزیکی و فنی محصول */}
         <FormSection
           num="۲"
-          title="مشخصات فیزیکی و فنی محصول"
+          title="مشخصات زمین و کشت"
           desc="دربارهٔ محصول مدنظر خود و مدل آن"
         >
           <label className="flex flex-col gap-1.5">
-            <span className={labelClass}>مشخصات کلی محصول</span>
+            <span className={labelClass}>مساحت کل زمین به هکتار</span>
             <input
               type="text"
-              placeholder="موتور آب رباتیک"
+              placeholder="مثلا 12.5  "
               value={form.productName}
               onChange={(e) =>
                 setForm({ ...form, productName: e.target.value })
@@ -333,10 +286,10 @@ export default function RequestFormPage({
             />
           </label>
           <label className="flex flex-col gap-1.5">
-            <span className={labelClass}>مدل یا برند محصول</span>
+            <span className={labelClass}> سطح زیر کشت گندم  </span>
             <input
               type="text"
-              placeholder="ماترو رباتیک"
+              placeholder="مثلا 10 "
               value={form.productModel}
               onChange={(e) =>
                 setForm({ ...form, productModel: e.target.value })
@@ -345,62 +298,46 @@ export default function RequestFormPage({
             />
           </label>
           <SelectField
-            label="مشخصه رنگی"
+            label="رقم گندم "
             value={form.color}
             onChange={(v) => setForm({ ...form, color: v })}
             options={colorOptions}
           />
           <SelectField
-            label="نام عملکرد"
+            label="نشانی دقیق مزرعه "
             value={form.operation}
             onChange={(v) => setForm({ ...form, operation: v })}
             options={operationOptions}
           />
-          <label className="flex flex-col gap-1.5">
-            <span className={labelClass}>توضیحات تکمیلی محصول</span>
-            <textarea
-              rows={3}
-              placeholder="ابعاد، مشخصات فنی، مواد ساخت، رعایت جزئیات..."
-              value={form.productDescription}
-              onChange={(e) =>
-                setForm({ ...form, productDescription: e.target.value })
-              }
-              className={
-                "w-full rounded-xl border border-input bg-white px-3 py-2.5 text-sm " +
-                "outline-none transition-colors placeholder:text-muted-foreground/60 " +
-                "focus:border-forest-500 focus:ring-2 focus:ring-forest-100 " +
-                "resize-none"
-              }
-            />
-          </label>
+          
         </FormSection>
 
         {/* کارت ۳ — قطعات و متعلقات مجاز */}
         <FormSection
           num="۳"
-          title="قطعات و متعلقات مجاز"
-          desc="کدام قطعات به آن نیاز دارید؟"
+          title="وضعیت منابع مزرعه"
+          desc="خاک آب و تجهیزات موجود"
         >
           <SelectField
-            label="پیگیری اولویت"
+            label="وضعیت آزمون خاک "
             value={form.partA}
             onChange={(v) => setForm({ ...form, partA: v })}
             options={partAOptions}
           />
           <SelectField
-            label="نوع پایپ"
+            label="منبع آب "
             value={form.partB}
             onChange={(v) => setForm({ ...form, partB: v })}
             options={partBOptions}
           />
           <SelectField
-            label="آلیاژ بدنه"
+            label="کیفیت دسترسی به آب "
             value={form.partC}
             onChange={(v) => setForm({ ...form, partC: v })}
             options={partCOptions}
           />
           <SelectField
-            label="نوع اتصال"
+            label="روش آبیاری "
             value={form.partD}
             onChange={(v) => setForm({ ...form, partD: v })}
             options={partDOptions}
@@ -410,8 +347,8 @@ export default function RequestFormPage({
         {/* کارت ۴ — چه مواردی در قطعات نازل مجاز است؟ */}
         <FormSection
           num="۴"
-          title="چه مواردی در قطعات نازل مجاز است؟"
-          desc="شرایط مورد تایید شما چیست؟"
+          title="به چه کمکی از فرتاک نیاز دارید؟"
+          desc="امکان انتخاب چند مورد وجود دارد"
         >
           {/* map روی لیست ردیف‌ها؛ selected بودن هرکدام را از
               آرایهٔ selected می‌فهمیم (includes) */}

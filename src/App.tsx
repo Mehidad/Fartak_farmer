@@ -6,29 +6,31 @@ import DrawerMenu from "@/components/home/DrawerMenu";
 import StageChecklist from "@/components/home/StageChecklist";
 import QuickActions from "@/components/home/QuickActions";
 import RequestFormPage from "@/components/request/RequestFormPage";
+import RequestSuccessPage from "@/components/request/RequestSuccessPage";
 import VisitSchedulePage from "@/components/visit/VisitSchedulePage";
 import CooperationPage from "@/components/coop/CooperationPage";
 
 /* ────────────────────────────────────────────────────────────────
-   App — گام ۶ (+ صفحهٔ سوم: زمان‌بندی بازدید مزرعه)
+   App — گام ۸ (+ صفحهٔ چهارم: ثبت موفق درخواست)
 
-   page سه مقدار می‌تواند داشته باشد:
-   - "home"           ← داشبورد
-   - "request-form"   ← فرم درخواست تولید (گام ۵)
-   - "visit-schedule" ← زمان‌بندی بازدید مزرعه (گام ۶ — جدید)
+   page پنج مقدار می‌تواند داشته باشد:
+   - "home"             ← داشبورد
+   - "request-form"     ← فرم درخواست تولید (گام ۵)
+   - "request-success"  ← ثبت موفق درخواست (گام ۸ — جدید)
+   - "visit-schedule"   ← زمان‌بندی بازدید مزرعه (گام ۶)
+   - "cooperation"      ← تکمیل شرایط همکاری (گام ۷)
 
-   چرخهٔ درخواست حالا کامل دیده می‌شود:
-   ثبت فرم ← به‌جای برگشتن به خانه، مستقیم می‌رویم صفحهٔ
-   زمان‌بندی بازدید (کارشناس وقت پیشنهادی داده) تا کاربر تاییدش
-   کند و بعد برگردد خانه.
-
-   چون دیگر سه صفحه داریم، به‌جای یک ternary از دو تا استفاده
-   شده: اول چک می‌کنیم «home هست؟»، بعد «request-form هست؟»،
-   وگرنه یعنی visit-schedule.
+   چرخهٔ کامل درخواست:
+   فرم ← ثبت موفق (کد رهگیری) ← زمان‌بندی بازدید ← همکاری
    ──────────────────────────────────────────────────────────────── */
 
 /* اسم صفحه‌ها یک‌جا این‌جا تعریف شده تا غلط تایپی ممکن نباشد */
-type PageName = "home" | "request-form" | "visit-schedule" | "cooperation";
+type PageName =
+  | "home"
+  | "request-form"
+  | "request-success"
+  | "visit-schedule"
+  | "cooperation";
 
 export default function App() {
   /* state منوی کشویی (برای همهٔ صفحه‌ها مشترک است) */
@@ -42,10 +44,17 @@ export default function App() {
     setPage("request-form");
   };
 
-  /* گام ۶: باز کردن صفحهٔ زمان‌بندی بازدید (از منو و بعد از ثبت فرم) */
+  /* گام ۶: باز کردن صفحهٔ زمان‌بندی بازدید (از منو و بعد از صفحهٔ موفقیت) */
   const openVisitSchedule = () => {
     setMenuOpen(false);
     setPage("visit-schedule");
+  };
+
+  /* گام ۸: بعد از ثبت موفق فرم، مستقیم می‌رویم صفحهٔ «ثبت موفق»
+     (به‌جای alert موقت؛ حالا بازخورد واقعی UI داریم) */
+  const openRequestSuccess = () => {
+    setMenuOpen(false);
+    setPage("request-success");
   };
 
   /* کلیک روی آیتم‌های منو؛ فعلاً فقط «درخواست‌ها» صفحه دارد */
@@ -73,10 +82,18 @@ export default function App() {
         </main>
       ) : page === "request-form" ? (
         /* ─── صفحهٔ فرم درخواست تولید ───
-            بعد از ثبت موفق: مستقیم به زمان‌بندی بازدید (گام ۶) */
+            بعد از ثبت موفق: صفحهٔ «ثبت موفق درخواست» (گام ۸) */
         <RequestFormPage
           onBack={() => setPage("home")}
-          onSubmitted={openVisitSchedule}
+          onSubmitted={openRequestSuccess}
+        />
+      ) : page === "request-success" ? (
+        /* ─── صفحهٔ ثبت موفق درخواست ───
+            کد رهگیری + مراحل بعدی؛ دکمهٔ سبز می‌برد به
+            زمان‌بندی بازدید و دکمهٔ سفید به خانه */
+        <RequestSuccessPage
+          onBack={() => setPage("home")}
+          onNext={openVisitSchedule}
         />
       ) : page === "visit-schedule" ? (
         /* ─── صفحهٔ زمان‌بندی بازدید مزرعه ───
