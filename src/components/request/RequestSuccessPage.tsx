@@ -169,7 +169,15 @@ export default function RequestSuccessPage({
 
         {/* ─── ۶) دکمه‌های پایانی: سبز ادامهٔ مسیر + سفید بازگشت ─── */}
         <div className="flex flex-col gap-3 pt-1">
-         
+          <button
+            type="button"
+            onClick={onNext}
+            className="flex h-12 items-center justify-center gap-2 rounded-2xl bg-forest-800 text-[13px] font-extrabold text-white transition-transform duration-150 hover:bg-forest-900 active:scale-[0.98]"
+          >
+            {requestSuccessText.cta}
+            {/* در RTL «ادامه» یعنی فلش رو به چپ */}
+            <ChevronRight size={16} strokeWidth={2.6} className="rotate-180" />
+          </button>
           <button
             type="button"
             onClick={onBack}

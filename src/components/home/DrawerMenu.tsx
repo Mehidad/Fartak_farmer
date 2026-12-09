@@ -1,5 +1,7 @@
-import { ArrowLeft, Leaf, Sprout, X } from "lucide-react";
+import { ArrowLeft, Leaf, LogOut, Sprout, X } from "lucide-react";
 import { appVersion, menuItems, supportPromo } from "@/data/mock";
+import { logout } from "@/lib/api";
+import { loadSession } from "@/lib/session";
 
 
 type DrawerMenuProps = {
@@ -13,6 +15,10 @@ export default function DrawerMenu({
   onClose,
   onSelectItem,
 }: DrawerMenuProps) {
+  /* گام ۹ — نام کامل کاربر از سشن (هندآف سایت اصلی؛ پارامتر name).
+     اگر به هر دلیلی name خالی بود، مثل قبل فقط «پنل کشاورز» می‌آید */
+  const fullName = loadSession()?.fullName ?? null;
+
   return (
     <>
       {/* پرده تیره پشت منو؛ کلیک روی آن یعنی «ببند» */}
@@ -50,7 +56,7 @@ export default function DrawerMenu({
         </div>
 
         <p className="mt-1.5 px-5 text-xs text-muted-foreground">
-          پنل کشاورز
+          پنل کشاورز{fullName ? ` — ${fullName}` : ""}
         </p>
 
         {/* آیتم‌های منو؛ آیکون اول است تا در RTL سمت راست بیفتد */}
@@ -126,6 +132,21 @@ export default function DrawerMenu({
             </span>
           </div>
           <ArrowLeft size={18} className="ms-auto text-muted-foreground" />
+        </div>
+
+        {/* گام ۹ — دکمهٔ خروج: پاک‌کردن سشن از localStorage و رفتن
+            به سایت اصلی (logout سمت کلاینت است؛ revoke سمت بک فعلاً ندارد) */}
+        <div className="border-t border-border px-3 py-2">
+          <button
+            type="button"
+            onClick={logout}
+            className="flex w-full items-center gap-3 rounded-2xl px-3.5 py-3 text-right transition-colors hover:bg-destructive/10"
+          >
+            <LogOut size={19} strokeWidth={2} className="text-destructive" />
+            <span className="text-sm font-bold text-destructive">
+              خروج از حساب
+            </span>
+          </button>
         </div>
       </aside>
     </>
