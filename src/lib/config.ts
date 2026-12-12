@@ -17,6 +17,10 @@ export const MAIN_SITE_URL =
   (import.meta.env.VITE_MAIN_SITE_URL as string | undefined) ??
   "http://localhost:3000";
 
+/* در dev مقدار VITE_API_BASE را vite.config.ts به «/api» بازنویسی
+   می‌کند (پروکسی — بدون CORS و بدون مشکل سرتیفیکیت)؛ مقدار واقعی
+   بک‌اند از .env.local خوانده و داخل پروکسی استفاده می‌شود.
+   در build تولیدی مقدار env عیناً باندل می‌شود؛ پیش‌فرض «/api» یعنی
+   استقرار هم‌origin پشت دامنهٔ واحد. */
 export const API_BASE =
-  (import.meta.env.VITE_API_BASE as string | undefined) ??
-  "https://localhost:7063/api";
+  (import.meta.env.VITE_API_BASE as string | undefined) ?? "/api";
