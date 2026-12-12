@@ -1,9 +1,5 @@
 import { Check, ChevronRight, FileText, TriangleAlert } from "lucide-react";
-import {
-  requestSuccessText,
-  successSteps,
-  trackingCode,
-} from "@/data/mock";
+import { requestSuccessText, successSteps } from "@/data/mock";
 
 /* ══════════════════════════════════════════════════════════════
    صفحهٔ «ثبت موفق درخواست» — گام ۸ (مطابق عکس طراح)
@@ -29,11 +25,14 @@ import {
    ══════════════════════════════════════════════════════════════ */
 
 type RequestSuccessPageProps = {
+  /* کد رهگیری واقعی از پاسخ بک‌اند (SR-...) که بعد از ثبت موفق پر می‌شود */
+  trackingCode: string;
   onBack: () => void; // «بازگشت به لیست» بنر و دکمهٔ سفید پایین
   onNext: () => void; // دکمهٔ سبز: رفتن به زمان‌بندی بازدید
 };
 
 export default function RequestSuccessPage({
+  trackingCode,
   onBack,
   onNext,
 }: RequestSuccessPageProps) {
@@ -86,7 +85,7 @@ export default function RequestSuccessPage({
         </div>
 
         {/* ─── ۳) کارت کد رهگیری ───
-            کد لاتین است؛ dir="ltr" می‌گذاریم تا FT-... به‌هم
+            کد لاتین است؛ dir="ltr" می‌گذاریم تا SR-... به‌هم
             نریزد و text-right تا با برچسب بالای‌سرش یکی‌تراز بماند */}
         <div className="flex items-center justify-between rounded-2xl bg-gold-50 px-4 py-4">
           <div>

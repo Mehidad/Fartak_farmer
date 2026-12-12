@@ -9,6 +9,7 @@ import RequestFormPage from "@/components/request/RequestFormPage";
 import RequestSuccessPage from "@/components/request/RequestSuccessPage";
 import VisitSchedulePage from "@/components/visit/VisitSchedulePage";
 import CooperationPage from "@/components/coop/CooperationPage";
+import { trackingCode as mockTrackingCode } from "@/data/mock";
 
 /* ────────────────────────────────────────────────────────────────
    App — گام ۸ (+ صفحهٔ چهارم: ثبت موفق درخواست)
@@ -38,6 +39,10 @@ export default function App() {
   /* کدام صفحه دیده شود؟ پیش‌فرض: خانه */
   const [page, setPage] = useState<PageName>("home");
 
+  /* گام ۱۰ — کد رهگیری واقعیِ بک‌اند (SR-...)؛ بعد از ثبت موفق فرم
+     پر می‌شود. مقدار اولیه همان mock است تا صفحهٔ موفقیت هرگز خالی نباشد */
+  const [trackingCode, setTrackingCode] = useState<string>(mockTrackingCode);
+
   /* این تابع را به دکمه‌هایی می‌دهیم که فرم درخواست را باز می‌کنند */
   const openRequestForm = () => {
     setMenuOpen(false); // اگر منو باز بود، ببند
@@ -50,9 +55,10 @@ export default function App() {
     setPage("visit-schedule");
   };
 
-  /* گام ۸: بعد از ثبت موفق فرم، مستقیم می‌رویم صفحهٔ «ثبت موفق»
-     (به‌جای alert موقت؛ حالا بازخورد واقعی UI داریم) */
-  const openRequestSuccess = () => {
+  /* گام ۸ + ۱۰: بعد از ثبت موفق فرم، با کد رهگیری «واقعی» بک‌اند
+     می‌رویم صفحهٔ «ثبت موفق» و همان کد را نشان می‌دهیم */
+  const openRequestSuccess = (code: string) => {
+    setTrackingCode(code);
     setMenuOpen(false);
     setPage("request-success");
   };
@@ -89,9 +95,10 @@ export default function App() {
         />
       ) : page === "request-success" ? (
         /* ─── صفحهٔ ثبت موفق درخواست ───
-            کد رهگیری + مراحل بعدی؛ دکمهٔ سبز می‌برد به
+            کد رهگیری واقعی بک‌اند + مراحل بعدی؛ دکمهٔ سبز می‌برد به
             زمان‌بندی بازدید و دکمهٔ سفید به خانه */
         <RequestSuccessPage
+          trackingCode={trackingCode}
           onBack={() => setPage("home")}
           onNext={openVisitSchedule}
         />
