@@ -216,6 +216,16 @@ export async function submitExisting(
   );
 }
 
+/* ۴) لغو درخواست — پاسخ { message } است و به آن نیازی نداریم؛
+      اگر بک‌اند لغو را رد کند (مثلاً وضعیت اجازه نمی‌دهد) همان
+      پیام فارسی 400 از readError بیرون می‌آید و نمایش داده می‌شود */
+export async function cancelSupplyRequest(id: number): Promise<void> {
+  const res = await authFetch(`/supply-requests/${id}/cancel`, {
+    method: "POST",
+  });
+  if (!res.ok) await readError(res);
+}
+
 /* ۵) فهرست درخواست‌های من (صفحه‌بندی) */
 export async function getMyRequests(
   pageNumber = 1,

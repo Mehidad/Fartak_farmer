@@ -27,13 +27,15 @@ import { requestSuccessText, successSteps } from "@/data/mock";
 type RequestSuccessPageProps = {
   /* کد رهگیری واقعی از پاسخ بک‌اند (SR-...) که بعد از ثبت موفق پر می‌شود */
   trackingCode: string;
-  onBack: () => void; // «بازگشت به لیست» بنر و دکمهٔ سفید پایین
+  onBack: () => void; // دکمهٔ سفید پایین: «بازگشت به خانه»
+  onBackList: () => void; // لینک بنر: «بازگشت به لیست» → درخواست‌های من (گام ۱۰)
   onNext: () => void; // دکمهٔ سبز: رفتن به زمان‌بندی بازدید
 };
 
 export default function RequestSuccessPage({
   trackingCode,
   onBack,
+  onBackList,
   onNext,
 }: RequestSuccessPageProps) {
   return (
@@ -47,7 +49,7 @@ export default function RequestSuccessPage({
           </span>
           <button
             type="button"
-            onClick={onBack}
+            onClick={onBackList}
             className="flex items-center gap-1 text-xs font-extrabold text-forest-700 transition-colors hover:text-forest-900"
           >
             {/* در RTL «برگشت» یعنی فلش رو به راست */}

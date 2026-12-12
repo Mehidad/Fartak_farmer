@@ -53,6 +53,8 @@ import {
       است؛ با id → PUT draft + POST submit، بدون id → POST یک‌جا
    ۴) بعد از موفقیت، App با trackingCode واقعی صفحهٔ موفقیت را باز
       می‌کند
+   ۵) draftId اختیاری: اگر از صفحهٔ «درخواست‌های من» روی یک پیش‌نویس
+      مشخص کلیک شده باشد، همان پیش‌نویس باز می‌شود (نه تازه‌ترین)
    ══════════════════════════════════════════════════════════════ */
 
 /* همهٔ فیلدهای قابل ویرایش فرم؛ id های کامبو به‌صورت رشتهٔ «"" | "9101"»
@@ -298,11 +300,15 @@ type RequestFormPageProps = {
   onBack: () => void;
   /* بعد از ثبت موفق: App با کد رهگیری واقعیِ بک‌اند صفحهٔ موفقیت را باز می‌کند */
   onSubmitted: (trackingCode: string) => void;
+  /* اختیاری — id یک پیش‌نویس مشخص برای ادامهٔ ویرایش از «درخواست‌های من»؛
+     بدون آن: تازه‌ترین پیش‌نویس باز ادامه می‌یابد یا پیش‌نویس تازه ساخته می‌شود */
+  draftId?: number | null;
 };
 
 export default function RequestFormPage({
   onBack,
   onSubmitted,
+  draftId = null,
 }: RequestFormPageProps) {
   /* ── فاز لود اولیه: loading → ready | loadError ── */
   const [phase, setPhase] = useState<"loading" | "ready" | "loadError">(
@@ -378,8 +384,11 @@ export default function RequestFormPage({
             getLookups(DOMAINS.irrigation),
             getLookups(DOMAINS.needs),
             getWheatVarieties(),
-            /* نداشتن پیش‌نویس خطا نیست */
-            findOpenDraft().catch(() => null),
+            /* نداشتن پیش‌نویس خطا نیست؛ اگر با draftId مشخص آمده‌ایم
+               اصلاً دنبال تازه‌ترین پیش‌نویس نمی‌گردیم */
+            draftId != null
+              ? Promise.resolve(null)
+              : findOpenDraft().catch(() => null),
           ]);
         if (!alive) return;
 
@@ -392,7 +401,13 @@ export default function RequestFormPage({
         setNeedOptions(sortLookups(needsRes));
         setVarieties(varietiesRes);
 
-        if (draft) {
+        if (draftId != null) {
+          /* ادامهٔ یک پیش‌نویس مشخص از صفحهٔ «درخواست‌های من» */
+          const detail = await getSupplyRequest(draftId);
+          if (!alive) return;
+          setRequestId(detail.id);
+          setForm(detailToForm(detail));
+        } else if (draft) {
           /* ادامهٔ پیش‌نویس موجود: detail را می‌خوانیم و فرم را پر می‌کنیم */
           const detail = await getSupplyRequest(draft.id);
           if (!alive) return;
@@ -420,7 +435,7 @@ export default function RequestFormPage({
     return () => {
       alive = false;
     };
-  }, []);
+  }, [draftId]);
 
   /* ── ذخیرهٔ خودکار با debounce: هر تغییر فرم → ۱.۵ ثانیه بعد PUT ── */
   useEffect(() => {
