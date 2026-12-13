@@ -10,7 +10,9 @@ import {
   Bug,
   Check,
   ChevronDown,
+  ChevronRight,
   Droplets,
+  FileText,
   FlaskConical,
   Leaf,
   Loader2,
@@ -26,7 +28,7 @@ import {
 import {
   ApiError,
   createSupplyRequest,
-  findOpenDraft,
+  getFarmerRequestState,
   getFarmerSummary,
   getLookups,
   getSupplyRequest,
@@ -41,25 +43,31 @@ import {
 } from "@/lib/supply";
 
 /* ══════════════════════════════════════════════════════════════
-   RequestFormPage — گام ۱۰ (اتصال فرم درخواست نهاده به بک‌اند)
+   RequestFormPage — فرم درخواست نهاده (جریان تک‌درخواستی)
 
-   چرخهٔ فرم طبق بریف بک‌اند:
+   چرخهٔ فرم:
    ۱) mount → به‌صورت موازی: summary + ۶ دامنهٔ lookup + رقم‌ها +
-      جست‌وجوی پیش‌نویس باز؛ اگر پیش‌نویس بود detail آن پر می‌شود
-      وگرنه POST {isDraft:true} و گرفتن id
-   ۲) هر تغییر فیلد → ۱.۵ ثانیه debounce → PUT draft با بدنهٔ کامل
-      + شاخص «در حال ذخیره / ذخیره شد»
-   ۳) دکمهٔ «ثبت درخواست و ادامه» تا برقرار بودن اعتبارسنجی غیرفعال
-      است؛ با id → PUT draft + POST submit، بدون id → POST یک‌جا
+      وضعیت تک‌درخواستی کشاورز (getFarmerRequestState):
+        - درخواست ثبت‌شدهٔ فعال → phase=blocked (درخواست جدید ممنوع)
+        - پیش‌نویس باز        → ادامهٔ همان (id + فرم از detail)
+        - هیچ‌کدام            → POST {isDraft:true} پیش‌نویس تازه
+   ۲) هر تغییر فیلد (شامل اطلاعات هویتی کارت ۱) → ۱.۵ ثانیه debounce
+      → PUT draft با بدنهٔ کامل + شاخص «در حال ذخیره / ذخیره شد»
+      یعنی وسطِ پر کردن ول کند یا نت قطع شود، بعداً ادامه می‌دهد
+   ۳) دکمهٔ «ثبت درخواست و ادامه» تا برقرار بودن اعتبارسنجی (شامل
+      کد ملی ۱۰ رقمی و موبایل ۱۱ رقمی) غیرفعال است؛
+      با id → PUT draft + POST submit، بدون id → POST یک‌جا
    ۴) بعد از موفقیت، App با trackingCode واقعی صفحهٔ موفقیت را باز
       می‌کند
-   ۵) draftId اختیاری: اگر از صفحهٔ «درخواست‌های من» روی یک پیش‌نویس
-      مشخص کلیک شده باشد، همان پیش‌نویس باز می‌شود (نه تازه‌ترین)
    ══════════════════════════════════════════════════════════════ */
 
 /* همهٔ فیلدهای قابل ویرایش فرم؛ id های کامبو به‌صورت رشتهٔ «"" | "9101"»
    نگه داشته می‌شوند تا با value خود <select> مستقیم جور باشند */
 type FormState = {
+  // کارت ۱ — اطلاعات هویتی (قابل ویرایش؛ از پروفایل پیش‌پر می‌شود)
+  fullName: string;
+  nationalId: string;
+  mobile: string;
   // کارت ۲ — زمین و کشت
   totalArea: string;
   wheatArea: string;
@@ -77,6 +85,9 @@ type FormState = {
 };
 
 const EMPTY_FORM: FormState = {
+  fullName: "",
+  nationalId: "",
+  mobile: "",
   totalArea: "",
   wheatArea: "",
   ownershipId: "",
@@ -129,15 +140,25 @@ export function parseFaNumber(raw: string): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
-/* بدنهٔ کامل payload از وضعیت فعلی فرم — جدول نگاشت بریف */
-function buildPayload(
-  form: FormState,
-  summary: FarmerSummary | null,
-): SupplyRequestPayload {
+/* ─── ارقام فارسی/عربی → لاتین؛ برای کد ملی و موبایل لازم است ─── */
+function normalizeDigits(raw: string): string {
+  return raw
+    .replace(/[۰-۹]/g, (d) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d)))
+    .replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)));
+}
+
+/* کد ملی دقیقاً ۱۰ رقم؛ موبایل ۱۱ رقم و با ۰۹ شروع می‌شود */
+const nationalIdOk = (v: string) => /^\d{10}$/.test(normalizeDigits(v).trim());
+const mobileOk = (v: string) => /^09\d{9}$/.test(normalizeDigits(v).trim());
+
+/* بدنهٔ کامل payload از وضعیت فعلی فرم — جدول نگاشت بریف.
+   اطلاعات هویتی از خود فرم می‌آید (کارت ۱ قابل ویرایش است)؛
+   ارقام فارسی قبل از ارسال به لاتین تبدیل می‌شوند */
+function buildPayload(form: FormState): SupplyRequestPayload {
   return {
-    farmerFullName: summary?.fullName ?? null,
-    nationalId: summary?.nationalId ?? null,
-    mobile: summary?.phone ?? null,
+    farmerFullName: form.fullName.trim() || null,
+    nationalId: normalizeDigits(form.nationalId).trim() || null,
+    mobile: normalizeDigits(form.mobile).trim() || null,
     // فعلاً endpoint فهرست مناطق وجود ندارد → همیشه null (طبق بریف)
     regionId: null,
     totalAreaHectares: parseFaNumber(form.totalArea) ?? 0,
@@ -157,6 +178,9 @@ function buildPayload(
 /* جزئیات پیش‌نویسِ خوانده‌شده از بک → وضعیت فرم (ویرایش مجدد) */
 function detailToForm(d: SupplyRequestDetail): FormState {
   return {
+    fullName: d.farmerFullName ?? "",
+    nationalId: d.nationalId ?? "",
+    mobile: d.mobile ?? "",
     totalArea: d.totalAreaHectares ? String(d.totalAreaHectares) : "",
     wheatArea: d.wheatAreaHectares ? String(d.wheatAreaHectares) : "",
     ownershipId: d.landOwnershipLookupId ? String(d.landOwnershipLookupId) : "",
@@ -300,21 +324,44 @@ type RequestFormPageProps = {
   onBack: () => void;
   /* بعد از ثبت موفق: App با کد رهگیری واقعیِ بک‌اند صفحهٔ موفقیت را باز می‌کند */
   onSubmitted: (trackingCode: string) => void;
-  /* اختیاری — id یک پیش‌نویس مشخص برای ادامهٔ ویرایش از «درخواست‌های من»؛
-     بدون آن: تازه‌ترین پیش‌نویس باز ادامه می‌یابد یا پیش‌نویس تازه ساخته می‌شود */
+  /* صفحهٔ «پیگیری درخواست» — وقتی درخواست فعال دیگری وجود دارد نشان داده می‌شود */
+  onOpenTracking: () => void;
+  /* اختیاری — id یک پیش‌نویس مشخص؛ بدون آن: تازه‌ترین پیش‌نویس باز ادامه
+     می‌یابد، و اگر درخواست ثبت‌شدهٔ فعال وجود داشته باشد فرم قفل می‌شود */
   draftId?: string | null;
 };
+
+/* اطلاعات کارت قفلِ فرم — وقتی درخواست فعال دیگری سر راه است */
+type BlockedInfo = {
+  trackingCode: string;
+  statusTitle: string | null;
+  submitted: boolean;
+};
+
+/* هویت فرم: مقدار ذخیره‌شدهٔ پیش‌نویس ملاک است؛ اگر خالی بود، از
+   پروفایل کشاورز (me/summary) پیش‌پُر می‌شود */
+function withIdentity(form: FormState, s: FarmerSummary | null): FormState {
+  return {
+    ...form,
+    fullName: form.fullName || s?.fullName || "",
+    nationalId: form.nationalId || s?.nationalId || "",
+    mobile: form.mobile || s?.phone || "",
+  };
+}
 
 export default function RequestFormPage({
   onBack,
   onSubmitted,
+  onOpenTracking,
   draftId = null,
 }: RequestFormPageProps) {
-  /* ── فاز لود اولیه: loading → ready | loadError ── */
-  const [phase, setPhase] = useState<"loading" | "ready" | "loadError">(
-    "loading",
-  );
+  /* ── فاز لود اولیه: loading → ready | blocked | loadError ──
+     blocked یعنی «درخواست فعال دیگری داری و فرم باز نمی‌شود» */
+  const [phase, setPhase] = useState<
+    "loading" | "ready" | "blocked" | "loadError"
+  >("loading");
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [blockInfo, setBlockInfo] = useState<BlockedInfo | null>(null);
 
   /* ── داده‌های بک‌اند ── */
   const [summary, setSummary] = useState<FarmerSummary | null>(null);
@@ -340,8 +387,6 @@ export default function RequestFormPage({
   formRef.current = form;
   const requestIdRef = useRef(requestId);
   requestIdRef.current = requestId;
-  const summaryRef = useRef(summary);
-  summaryRef.current = summary;
 
   /* اولین setForm بعد از prefill نباید autosave بزند */
   const suppressSave = useRef(true);
@@ -352,7 +397,7 @@ export default function RequestFormPage({
     if (!id) return;
     setSaveState("saving");
     try {
-      await saveDraft(id, buildPayload(formRef.current, summaryRef.current));
+      await saveDraft(id, buildPayload(formRef.current));
       setSaveState("saved");
     } catch (err) {
       setSaveState("error");
@@ -374,7 +419,7 @@ export default function RequestFormPage({
     (async () => {
       try {
         const [summaryRes, ownershipRes, soilRes, waterSourceRes,
-          waterAccessRes, irrigationRes, needsRes, varietiesRes, draft] =
+          waterAccessRes, irrigationRes, needsRes, varietiesRes, state] =
           await Promise.all([
             getFarmerSummary(),
             getLookups(DOMAINS.ownership),
@@ -384,11 +429,11 @@ export default function RequestFormPage({
             getLookups(DOMAINS.irrigation),
             getLookups(DOMAINS.needs),
             getWheatVarieties(),
-            /* نداشتن پیش‌نویس خطا نیست؛ اگر با draftId مشخص آمده‌ایم
-               اصلاً دنبال تازه‌ترین پیش‌نویس نمی‌گردیم */
+            /* اگر با draftId مشخص آمده‌ایم، وضعیت عمومی لازم نیست؛
+               در غیر این صورت وضعیت «تک‌درخواستی» کشاورز را می‌گیریم */
             draftId != null
               ? Promise.resolve(null)
-              : findOpenDraft().catch(() => null),
+              : getFarmerRequestState().catch(() => null),
           ]);
         if (!alive) return;
 
@@ -402,22 +447,52 @@ export default function RequestFormPage({
         setVarieties(varietiesRes);
 
         if (draftId != null) {
-          /* ادامهٔ یک پیش‌نویس مشخص از صفحهٔ «درخواست‌های من» */
+          /* ادامهٔ یک پیش‌نویس مشخص — اگر بین‌راه ثبت/لغو شده باشد
+             دیگر قابل ویرایش نیست و صفحه قفل می‌شود */
           const detail = await getSupplyRequest(draftId);
           if (!alive) return;
+          if (detail.statusCode !== "draft") {
+            setBlockInfo({
+              trackingCode: detail.trackingCode,
+              statusTitle: null,
+              submitted: detail.statusCode === "submitted",
+            });
+            setPhase("blocked");
+            return;
+          }
           setRequestId(detail.id);
-          setForm(detailToForm(detail));
-        } else if (draft) {
-          /* ادامهٔ پیش‌نویس موجود: detail را می‌خوانیم و فرم را پر می‌کنیم */
-          const detail = await getSupplyRequest(draft.id);
+          setForm(withIdentity(detailToForm(detail), summaryRes));
+        } else if (state?.activeSubmitted) {
+          /* قانون تک‌درخواستی: درخواست ثبت‌شدهٔ فعال دارید →
+             درخواست جدید ممنوع؛ فقط پیگیری */
+          setBlockInfo({
+            trackingCode: state.activeSubmitted.trackingCode,
+            statusTitle: state.activeSubmitted.statusTitle,
+            submitted: true,
+          });
+          setPhase("blocked");
+          return;
+        } else if (state?.openDraft) {
+          /* ادامهٔ پیش‌نویس نیمه‌کاره — همان درخواستِ خودش */
+          const detail = await getSupplyRequest(state.openDraft.id);
           if (!alive) return;
+          if (detail.statusCode !== "draft") {
+            setBlockInfo({
+              trackingCode: detail.trackingCode,
+              statusTitle: null,
+              submitted: detail.statusCode === "submitted",
+            });
+            setPhase("blocked");
+            return;
+          }
           setRequestId(detail.id);
-          setForm(detailToForm(detail));
+          setForm(withIdentity(detailToForm(detail), summaryRes));
         } else {
-          /* شروع فرم خالی: یک پیش‌نویس تازه می‌سازیم تا id داشته باشیم */
+          /* هیچ درخواست فعالی نیست: پیش‌نویس تازه می‌سازیم تا id داشته باشیم */
           const created = await createSupplyRequest(true);
           if (!alive) return;
           setRequestId(created.id);
+          setForm(withIdentity(EMPTY_FORM, summaryRes));
         }
 
         suppressSave.current = true; // prefill نباید ذخیره شود
@@ -472,9 +547,15 @@ export default function RequestFormPage({
     setSaveState("saving"); // بلافاصله شاخص «در حال ذخیره» می‌شود
   };
 
-  /* ── اعتبارسنجی سمت کلاینت برای فعال‌شدن دکمهٔ ثبت (بریف §۵) ── */
+  /* ── اعتبارسنجی سمت کلاینت برای فعال‌شدن دکمهٔ ثبت (بریف §۵) ──
+     اطلاعات هویتی هم بخشی از اعتبارسنجی است: نام + کد ملی ۱۰ رقمی
+     + موبایل ۱۱ رقمیِ با ۰۹ — مرحلهٔ ۲ از ۴ سفر کشاورز */
   const total = parseFaNumber(form.totalArea);
   const wheat = parseFaNumber(form.wheatArea);
+  const identityValid =
+    form.fullName.trim().length > 0 &&
+    nationalIdOk(form.nationalId) &&
+    mobileOk(form.mobile);
   const canSubmit = useMemo(
     () =>
       total !== null && total > 0 &&
@@ -485,8 +566,9 @@ export default function RequestFormPage({
       form.waterSource !== "" &&
       form.waterAccess !== "" &&
       form.irrigation !== "" &&
-      form.needs.length >= 1,
-    [total, wheat, form],
+      form.needs.length >= 1 &&
+      identityValid,
+    [total, wheat, form, identityValid],
   );
 
   /* ── ثبت نهایی: دو مسیر (با پیش‌نویس / بدون پیش‌نویس) ── */
@@ -501,7 +583,7 @@ export default function RequestFormPage({
         /* آخرین وضعیت فرم حتماً ذخیره شود، بعد ثبت نهایی پیش‌نویس */
         await saveDraft(
           requestIdRef.current,
-          buildPayload(formRef.current, summaryRef.current),
+          buildPayload(formRef.current),
         );
         const result = await submitExisting(requestIdRef.current);
         code = result.trackingCode;
@@ -509,7 +591,7 @@ export default function RequestFormPage({
         /* بدون id: ثبت و submit همه‌چیز در یک call */
         const result = await createSupplyRequest(
           false,
-          buildPayload(formRef.current, summaryRef.current),
+          buildPayload(formRef.current),
         );
         code = result.trackingCode;
       }
@@ -542,8 +624,57 @@ export default function RequestFormPage({
   const lookupToOptions = (list: LookupOption[]) =>
     list.map((o) => ({ value: String(o.id), label: o.title }));
 
-  /* ── فاز لود اولیه: اسپینر / خطا ── */
+  /* ── فاز لود اولیه: اسپینر / خطا / قفلِ تک‌درخواستی ── */
   if (phase !== "ready") {
+    if (phase === "blocked" && blockInfo) {
+      /* فرم فقط وقتی قفل می‌شود که درخواست ثبت‌شدهٔ دیگری در جریان است
+         یا پیش‌نویسِ مشخص‌شده بین‌راه ثبت/لغو شده — درخواست جدید ممنوع */
+      return (
+        <main className="flex flex-1 flex-col items-center justify-center gap-3 px-6 py-16">
+          <span className="grid size-14 place-items-center rounded-full bg-forest-50">
+            <FileText size={24} className="text-forest-600" />
+          </span>
+          <h2 className="text-base font-extrabold text-forest-950">
+            درخواست جدید لازم نیست
+          </h2>
+          <p className="max-w-[300px] text-center text-xs leading-6 text-muted-foreground">
+            {blockInfo.submitted
+              ? "شما یک درخواست ثبت‌شدهٔ فعال دارید؛ تا بررسی و اعلام نتیجه، ساخت درخواست جدید ممکن نیست."
+              : "این درخواست دیگر قابل ویرایش نیست."}
+          </p>
+          <div className="mt-1 rounded-2xl bg-gold-50 px-5 py-3 text-center">
+            <p className="text-[11px] text-muted-foreground">کد رهگیری</p>
+            <p
+              dir="ltr"
+              className="mt-0.5 text-base font-extrabold tracking-wide text-forest-900"
+            >
+              {blockInfo.trackingCode}
+            </p>
+            {blockInfo.statusTitle && (
+              <p className="mt-1 text-[11px] font-bold text-forest-700">
+                وضعیت: {blockInfo.statusTitle}
+              </p>
+            )}
+          </div>
+          {blockInfo.submitted && (
+            <button
+              type="button"
+              onClick={onOpenTracking}
+              className="mt-2 flex h-12 w-full max-w-[300px] items-center justify-center gap-2 rounded-2xl bg-forest-800 text-[13px] font-extrabold text-white transition-colors hover:bg-forest-900"
+            >
+              مشاهدهٔ وضعیت درخواست
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onBack}
+            className="h-11 w-full max-w-[300px] rounded-2xl border border-border bg-white text-[13px] font-extrabold text-forest-900 transition-colors hover:bg-muted"
+          >
+            بازگشت
+          </button>
+        </main>
+      );
+    }
     return (
       <main className="flex flex-1 flex-col items-center justify-center gap-3 py-16">
         {phase === "loading" ? (
@@ -574,9 +705,16 @@ export default function RequestFormPage({
     );
   }
 
-  /* متن‌های بخش ۱ (فقط‌خواندنی) — از me/summary؛ اگر پروفایل ناقص باشد «ثبت نشده» */
-  const ro = (v: string | null | undefined) =>
-    v && v.trim() ? v : "ثبت نشده";
+  /* منطقه/روستا همچنان از پروفایل می‌آید (فقط‌خواندنی)؛ بقیهٔ کارت ۱
+     حالا قابل ویرایش است — فرمت نامعتبر خطای زیر فیلد می‌گیرد */
+  const nationalIdError =
+    form.nationalId.trim() && !nationalIdOk(form.nationalId)
+      ? "کد ملی باید دقیقاً ۱۰ رقم باشد"
+      : null;
+  const mobileError =
+    form.mobile.trim() && !mobileOk(form.mobile)
+      ? "شماره موبایل باید ۱۱ رقم باشد و با ۰۹ شروع شود"
+      : null;
   const regionText = summary
     ? [summary.regionName, summary.village].filter(Boolean).join(" — ")
     : "";
@@ -595,8 +733,9 @@ export default function RequestFormPage({
             onClick={onBack}
             className="flex items-center gap-1 text-xs font-extrabold text-forest-700 transition-colors hover:text-forest-900"
           >
-            <Plus size={13} strokeWidth={2.6} />
-            بازگشت به لیست
+            {/* در RTL «برگشت» یعنی فلش رو به راست */}
+            <ChevronRight size={13} strokeWidth={2.6} />
+            بازگشت به خانه
           </button>
         </div>
         <h2 className="mt-1.5 text-lg font-extrabold text-forest-800">
@@ -611,40 +750,60 @@ export default function RequestFormPage({
         onSubmit={handleSubmit}
         className="flex flex-col gap-4 px-4 pb-6 pt-4"
       >
-        {/* کارت ۱ — اسنپ‌شات کشاورز (از بک‌اند پر می‌شود؛ فقط‌خواندنی) */}
+        {/* کارت ۱ — اطلاعات هویتی (پیش‌پُر از پروفایل؛ قابل ویرایش) */}
         <FormSection
           num="۱"
-          title="اطلاعات کشاورز"
-          desc="این بخش از پروفایل شما پر شده است"
+          title="اطلاعات هویتی"
+          desc="از پروفایل شما پر شده؛ در صورت نیاز ویرایش کنید"
         >
           <label className="flex flex-col gap-1.5">
             <span className={labelClass}>نام و نام خانوادگی</span>
             <input
               type="text"
-              readOnly
-              value={ro(summary?.fullName)}
-              className={readonlyClass}
+              placeholder="مثلا علی محمدی"
+              value={form.fullName}
+              onChange={(e) => updateForm({ fullName: e.target.value })}
+              className={inputClass}
             />
+            {form.fullName.trim() === "" && (
+              <span className="text-[11px] font-bold text-gold-600">
+                برای ادامه، نام و نام خانوادگی را وارد کنید
+              </span>
+            )}
           </label>
           <label className="flex flex-col gap-1.5">
             <span className={labelClass}>کد ملی</span>
             <input
               type="text"
               dir="ltr"
-              readOnly
-              value={ro(summary?.nationalId)}
-              className={readonlyClass + " text-right"}
+              inputMode="numeric"
+              placeholder="۱۰ رقم — مثلا 0012345678"
+              value={form.nationalId}
+              onChange={(e) => updateForm({ nationalId: e.target.value })}
+              className={inputClass + " text-right"}
             />
+            {nationalIdError && (
+              <span className="text-[11px] font-bold text-red-600">
+                {nationalIdError}
+              </span>
+            )}
           </label>
           <label className="flex flex-col gap-1.5">
             <span className={labelClass}>شماره تماس</span>
             <input
               type="text"
               dir="ltr"
-              readOnly
-              value={ro(summary?.phone)}
-              className={readonlyClass + " text-right"}
+              inputMode="tel"
+              placeholder="09xxxxxxxxx"
+              value={form.mobile}
+              onChange={(e) => updateForm({ mobile: e.target.value })}
+              className={inputClass + " text-right"}
             />
+            {mobileError && (
+              <span className="text-[11px] font-bold text-red-600">
+                {mobileError}
+              </span>
+            )}
           </label>
           <label className="flex flex-col gap-1.5">
             <span className={labelClass}>منطقه / روستا</span>
@@ -654,6 +813,9 @@ export default function RequestFormPage({
               value={regionText || "ثبت نشده"}
               className={readonlyClass}
             />
+            <span className="text-[10px] leading-4 text-muted-foreground">
+              منطقه از پروفایل شما می‌آید و فعلاً قابل ویرایش نیست
+            </span>
           </label>
         </FormSection>
 

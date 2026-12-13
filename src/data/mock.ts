@@ -15,7 +15,6 @@ import {
   BookOpen,
   Calendar,
   ChartColumn,
-  ClipboardPlus,
   Cog,
   Drill,
   FileText,
@@ -56,14 +55,11 @@ export const farmer = {
   initial: "ع", // حرف اول اسم برای آواتار
 };
 
-/* ─── سه کارت میان‌بر پایین صفحه ─── */
+/* ─── دو کارت ثابت پایین صفحه ───
+   (کارت اول قبلاً «درخواست جدید» بود؛ حالا کارتِ میان‌برِ خانه
+   بسته به حالت کشاورز توسط HomePage پر می‌شود — QuickActions) */
 
 export const quickActions: QuickAction[] = [
-  {
-    title: "درخواست جدید",
-    hint: "ثبت مساحت، خاک و نیازها",
-    icon: ClipboardPlus,
-  },
   {
     title: "کارشناس",
     hint: "اقلام، هزینه‌ها و تسویه",
@@ -82,7 +78,7 @@ export const quickActions: QuickAction[] = [
 export const menuItems: MenuItem[] = [
   { title: "صفحه اصلی", icon: House, active: true },
   { title: "برنامه کاشت", icon: Leaf },
-  { title: "درخواست‌ها", icon: FileText, badge: 2 },
+  { title: "درخواست‌ها", icon: FileText },
   { title: "یادداشت‌ها", icon: Calendar },
   { title: "مالی و تجهیزات", icon: ChartColumn },
 ];
@@ -339,7 +335,7 @@ export const successSteps: SuccessStep[] = [
 /* همهٔ متن‌های ثابت صفحه یک‌جا، تا JSX فقط چیدمان باشد */
 export const requestSuccessText = {
   level: "مرحله ۳ از ۴",
-  backLink: "بازگشت به لیست",
+  backLink: "بازگشت به خانه",
   bannerTitle: "نتیجهٔ ثبت درخواست",
   bannerDesc: "درخواست تولید شما با موفقیت در سامانهٔ فرتاک ثبت شد",
   chip: "ثبت درخواست با موفقیت انجام شد",
@@ -349,6 +345,6 @@ export const requestSuccessText = {
   stepsTitle: "مراحل بعدی تا نتیجهٔ نهایی",
   noteTitle: "نکته مهم",
   note: "لطفاً صحت اطلاعات واردشده را بررسی کنید؛ پس از بررسی کارشناس، ویرایش درخواست امکان‌پذیر نیست.",
-  cta: "زمان‌بندی بازدید مزرعه",
+  cta: "پیگیری درخواست",
   back: "بازگشت به خانه",
 };

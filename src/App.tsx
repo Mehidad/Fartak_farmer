@@ -4,35 +4,34 @@ import AppHeader from "@/components/app/AppHeader";
 import HomePage from "@/components/home/HomePage";
 import DrawerMenu from "@/components/home/DrawerMenu";
 import RequestFormPage from "@/components/request/RequestFormPage";
-import RequestListPage from "@/components/request/RequestListPage";
+import RequestStatusPage from "@/components/request/RequestStatusPage";
 import RequestSuccessPage from "@/components/request/RequestSuccessPage";
-import VisitSchedulePage from "@/components/visit/VisitSchedulePage";
-import CooperationPage from "@/components/coop/CooperationPage";
 import { trackingCode as mockTrackingCode } from "@/data/mock";
 
 /* ────────────────────────────────────────────────────────────────
-   App — گام ۸ (+ صفحهٔ چهارم: ثبت موفق درخواست)
+   App — جریان تک‌درخواستی کشاورز
 
-   page شش مقدار می‌تواند داشته باشد:
-   - "home"             ← داشبورد
-   - "request-list"     ← درخواست‌های من (گام ۱۰ — فهرست واقعی بک‌اند)
-   - "request-form"     ← فرم درخواست تولید (گام ۵ + اتصال گام ۱۰)
-   - "request-success"  ← ثبت موفق درخواست (گام ۸)
-   - "visit-schedule"   ← زمان‌بندی بازدید مزرعه (گام ۶)
-   - "cooperation"      ← تکمیل شرایط همکاری (گام ۷)
+   page چهار مقدار می‌تواند داشته باشد:
+   - "home"             ← داشبورد (مغز تصمیم: ادامه / پیگیری / ثبت)
+   - "request-form"     ← فرم درخواست تولید (ادامهٔ پیش‌نویس یا ثبت)
+   - "request-status"   ← پیگیری درخواست (کد رهگیری + تایم‌لاین مراحل)
+   - "request-success"  ← ثبت موفق درخواست (کد رهگیری)
 
-   چرخهٔ کامل درخواست:
-   لیست/فرم ← ثبت موفق (کد رهگیری) ← زمان‌بندی بازدید ← همکاری
+   قانون تک‌درخواستی: هر کشاورز فقط یک درخواست فعال دارد.
+     درخواست ندارد → خانه دکمهٔ «ثبت» → فرم پیش‌نویس تازه می‌سازد
+     پیش‌نویس دارد → خانه دکمهٔ «ادامهٔ درخواست» → همان پیش‌نویس
+     ثبت‌شده دارد → خانه دکمهٔ «پیگیری» → صفحهٔ پیگیری؛ فرم هم اگر
+       مستقیم باز شود قفل می‌شود (درخواست جدید ممنوع تا اعلام نتیجه)
+   لغو (cancel) از صفحهٔ پیگیری مسیر را برای درخواست جدید باز می‌کند.
+
+   صفحات «زمان‌بندی بازدید» و «شرایط همکاری» فعلاً از چرخه خارج‌اند:
+   دیتایشان mock است و API بازدید/مراحل بعدی هنوز در بک‌اند ساخته
+   نشده (فایل‌ها در components/visit و components/coop باقی‌اند تا
+   با ساخته‌شدن API دوباره وصل شوند).
    ──────────────────────────────────────────────────────────────── */
 
 /* اسم صفحه‌ها یک‌جا این‌جا تعریف شده تا غلط تایپی ممکن نباشد */
-type PageName =
-  | "home"
-  | "request-list"
-  | "request-form"
-  | "request-success"
-  | "visit-schedule"
-  | "cooperation";
+type PageName = "home" | "request-form" | "request-status" | "request-success";
 
 export default function App() {
   /* state منوی کشویی (برای همهٔ صفحه‌ها مشترک است) */
@@ -40,17 +39,16 @@ export default function App() {
   /* کدام صفحه دیده شود؟ پیش‌فرض: خانه */
   const [page, setPage] = useState<PageName>("home");
 
-  /* گام ۱۰ — کد رهگیری واقعیِ بک‌اند (SR-...)؛ بعد از ثبت موفق فرم
-     پر می‌شود. مقدار اولیه همان mock است تا صفحهٔ موفقیت هرگز خالی نباشد */
+  /* کد رهگیری واقعیِ بک‌اند (SR-...)؛ بعد از ثبت موفق فرم پر می‌شود.
+     مقدار اولیه همان mock است تا صفحهٔ موفقیت هرگز خالی نباشد */
   const [trackingCode, setTrackingCode] = useState<string>(mockTrackingCode);
 
-  /* گام ۱۰ — اگر از «درخواست‌های من» روی یک پیش‌نویس کلیک شده باشد،
-     id همان پیش‌نویس اینجا می‌نشیند تا فرم دقیقاً همان را باز کند.
+  /* اگر روی «ادامهٔ یک پیش‌نویس مشخص» کلیک شده باشد، id همان پیش‌نویس
+     اینجا می‌نشیند تا فرم دقیقاً همان را باز کند.
      (id اسنووفلِیک بک‌اند رشته است تا رقم‌های آخر گرد نشوند) */
   const [editingDraftId, setEditingDraftId] = useState<string | null>(null);
 
-  /* این تابع را به دکمه‌هایی می‌دهیم که فرم درخواست را باز می‌کنند.
-     ورودی draftId اختیاری است — ولی دکمه‌های خانه بدون ورودی صدا
+  /* باز کردن فرم؛ draftId اختیاری — دکمه‌های خانه بدون ورودی صدا
      می‌زنند تا MouseEvent react به‌عنوان id لو نرود */
   const openRequestForm = (draftId?: string | null) => {
     setMenuOpen(false); // اگر منو باز بود، ببند
@@ -58,31 +56,33 @@ export default function App() {
     setPage("request-form");
   };
 
-  /* صفحهٔ «درخواست‌های من» — از منوی کشویی و دکمه‌های «بازگشت به لیست» */
-  const openRequestList = () => {
+  /* صفحهٔ «پیگیری درخواست» — از منو، کارت سبز خانه و بعد از ثبت موفق */
+  const openRequestStatus = () => {
     setMenuOpen(false);
     setEditingDraftId(null);
-    setPage("request-list");
+    setPage("request-status");
   };
 
-  /* گام ۶: باز کردن صفحهٔ زمان‌بندی بازدید (از منو و بعد از صفحهٔ موفقیت) */
-  const openVisitSchedule = () => {
+  /* بازگشت به خانه (دکمه‌های «بازگشت به خانه») */
+  const openHome = () => {
     setMenuOpen(false);
-    setPage("visit-schedule");
+    setEditingDraftId(null);
+    setPage("home");
   };
 
-  /* گام ۸ + ۱۰: بعد از ثبت موفق فرم، با کد رهگیری «واقعی» بک‌اند
-     می‌رویم صفحهٔ «ثبت موفق» و همان کد را نشان می‌دهیم */
+  /* بعد از ثبت موفق فرم: صفحهٔ «ثبت موفق» با کد رهگیری واقعی */
   const openRequestSuccess = (code: string) => {
     setTrackingCode(code);
     setMenuOpen(false);
     setPage("request-success");
   };
 
-  /* کلیک روی آیتم‌های منو؛ «درخواست‌ها» به فهرست واقعی بک‌اند می‌رود */
+  /* کلیک روی آیتم‌های منو */
   const handleMenuSelect = (title: string) => {
     if (title === "درخواست‌ها") {
-      openRequestList();
+      openRequestStatus();
+    } else if (title === "صفحه اصلی") {
+      openHome();
     } else {
       setMenuOpen(false);
     }
@@ -94,44 +94,37 @@ export default function App() {
       <AppHeader onMenuClick={() => setMenuOpen(true)} />
 
       {page === "home" ? (
-        /* ─── صفحهٔ خانه (مرحلهٔ واقعی کشاورز از بک‌اند) ─── */
-        <HomePage onOpenForm={openRequestForm} />
-      ) : page === "request-list" ? (
-        /* ─── صفحهٔ درخواست‌های من (گام ۱۰ — فهرست واقعی بک‌اند) ─── */
-        <RequestListPage
-          onBack={() => setPage("home")}
-          onOpenDraft={(id) => openRequestForm(id)}
-          onCreate={() => openRequestForm(null)}
-        />
+        /* ─── صفحهٔ خانه (وضعیت واقعی کشاورز از بک‌اند) ─── */
+        <HomePage onOpenForm={openRequestForm} onOpenTracking={openRequestStatus} />
       ) : page === "request-form" ? (
         /* ─── صفحهٔ فرم درخواست تولید ───
             key باعث می‌شود با تغییر draftId کامپوننت از نو mount شود؛
-            بعد از ثبت موفق: صفحهٔ «ثبت موفق درخواست» (گام ۸) */
+            اگر درخواست ثبت‌شدهٔ فعال باشد فرم خودش قفل می‌شود؛
+            بعد از ثبت موفق: صفحهٔ «ثبت موفق درخواست» */
         <RequestFormPage
           key={editingDraftId ?? "new"}
           draftId={editingDraftId}
-          onBack={openRequestList}
+          onBack={openHome}
+          onOpenTracking={openRequestStatus}
           onSubmitted={openRequestSuccess}
         />
-      ) : page === "request-success" ? (
+      ) : page === "request-status" ? (
+        /* ─── صفحهٔ پیگیری درخواست ───
+            کد رهگیری + وضعیت + تایم‌لاین مراحل؛ حالت خالی آن
+            (بعد از لغو یا وقتی فقط پیش‌نویس هست) دکمهٔ فرم دارد */
+        <RequestStatusPage
+          onBack={openHome}
+          onOpenForm={() => openRequestForm(null)}
+        />
+      ) : (
         /* ─── صفحهٔ ثبت موفق درخواست ───
-            کد رهگیری واقعی بک‌اند + مراحل بعدی؛ دکمهٔ سبز می‌برد به
-            زمان‌بندی بازدید و دکمهٔ سفید به خانه */
+            کد رهگیری واقعی بک‌اند؛ دکمهٔ سبز می‌برد به پیگیری درخواست
+            و دکمهٔ سفید به خانه */
         <RequestSuccessPage
           trackingCode={trackingCode}
-          onBack={() => setPage("home")}
-          onBackList={openRequestList}
-          onNext={openVisitSchedule}
+          onBack={openHome}
+          onNext={openRequestStatus}
         />
-      ) : page === "visit-schedule" ? (
-        /* ─── صفحهٔ زمان‌بندی بازدید مزرعه ───
-            بعد از تایید زمان: به‌جای برگشتن به خانه، می‌رویم
-            صفحهٔ «تکمیل شرایط همکاری» (گام ۷) */
-        <VisitSchedulePage onConfirmed={() => setPage("cooperation")} />
-      ) : (
-        /* ─── صفحهٔ تکمیل شرایط همکاری ───
-            دکمهٔ «مشاهدهٔ درخواست» برمی‌گرداند به صفحهٔ بازدید */
-        <CooperationPage onViewRequest={() => setPage("visit-schedule")} />
       )}
 
       {/* منوی کشویی مشترک؛ همیشه در صفحه است، فقط با open جابه‌جا می‌شود */}

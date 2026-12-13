@@ -16,23 +16,28 @@ import { ArrowLeft, Sprout } from "lucide-react";
    نکته RTL: در justify-between اولین المانِ DOM می‌رود سمت راست؛
    برای همین «شروع همکاری...» را اول نوشته‌ایم.
 
-   گام ۵: دکمهٔ «تکمیل فرم درخواست» واقعی شد — با کلیک روی آن،
-   App صفحهٔ فرم را نشان می‌دهد. خود این کامپوننت نمی‌داند «صفحه»
-   چیست؛ فقط با صدا زدن onNewRequest خبر می‌دهد.
+   گام ۵: دکمهٔ کارت واقعی شد — با کلیک روی آن onPrimary صدا زده
+   می‌شود؛ تیتر و توضیح کارت هم بسته به حالت کشاورز از HomePage
+   می‌آید (ثبت تازه / ادامهٔ نیمه‌کاره / پیگیری در جریان).
    ──────────────────────────────────────────────────────────────── */
 
 type WelcomeSectionProps = {
-  onNewRequest: () => void; // کلیک روی دکمهٔ سفید کارت
+  onPrimary: () => void; // کلیک روی دکمهٔ سفید کارت
   /* مرحلهٔ جاری کشاورز (۱..۴) — از HomePage بر اساس دیتای واقعی بک‌اند */
   stage: number;
-  /* متن دکمهٔ کارت: «تکمیل فرم» / «ادامهٔ ویرایش» / «ثبت درخواست جدید» */
+  /* متن دکمهٔ کارت: «ثبت درخواست» / «ادامهٔ درخواست» / «پیگیری درخواست» */
   ctaLabel: string;
+  /* تیتر و توضیح کارت — بسته به حالت کشاورز عوض می‌شود */
+  cardTitle: string;
+  cardDesc: string;
 };
 
 export default function WelcomeSection({
-  onNewRequest,
+  onPrimary,
   stage,
   ctaLabel,
+  cardTitle,
+  cardDesc,
 }: WelcomeSectionProps) {
   const faStage = stage.toLocaleString("fa-IR");
   return (
@@ -72,20 +77,19 @@ export default function WelcomeSection({
         </span>
         </div>
 
-        {/* تیتر کارت */}
+        {/* تیتر کارت — بسته به حالت کشاورز (تازه / نیمه‌کاره / در جریان) */}
         <h2 className="mt-4 text-xl font-extrabold text-white">
-         فرم درخواست نهاده گندم
+          {cardTitle}
         </h2>
 
         {/* توضیح کارت */}
         <p className="mt-2 text-sm leading-7 text-white/70">
-          مساحت و موقعیت زمین، وضعیت خاک و آب و نیازهایی مثل بذر و کود و
-          خدمات را مشخص کنید.
+          {cardDesc}
         </p>
 
               <button
           type="button"
-          onClick={onNewRequest}
+          onClick={onPrimary}
           className="
             mt-5 h-12 w-full flex items-center justify-center gap-2
             rounded-2xl bg-white text-base font-bold text-forest-900

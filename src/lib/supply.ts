@@ -278,13 +278,32 @@ export async function getSupplyRequest(
   );
 }
 
-/* آخرین پیش‌نویس بازِ کاربر (statusCode === "draft")؛ بر اساس id
-   مرتب می‌کنیم چون id های بک‌اند snowflake هستند — بزرگ‌تر = تازه‌تر.
-   (id اینجا رشته است — مقایسهٔ رشته‌ایِ اسنووفلِیک، نه تفریق عددی) */
-export async function findOpenDraft(): Promise<MyRequestItem | null> {
-  const page = await getMyRequests(1, 10);
-  const drafts = page.items
-    .filter((item) => item.statusCode === "draft")
-    .sort((a, b) => compareRequestIds(b.id, a.id)); // نزولی: تازه‌ترین اول
-  return drafts[0] ?? null;
+/* ─── وضعیت فعلی کشاورز — قلبِ «جریان تک‌درخواستی» ───
+   قانون محصول: هر کشاورز در هر لحظه فقط «یک» درخواست فعال دارد
+   (پیش‌نویس باز یا ثبت‌شده). این تابع همان یک درخواست را پیدا
+   می‌کند تا خانه و فرم هر دو بر اساس یک منبع واحد تصمیم بگیرند:
+     activeSubmitted → درخواست ثبت‌شدهٔ در جریان (فقط پیگیری؛
+                       درخواست جدید ممنوع)
+     openDraft       → پیش‌نویس نیمه‌کاره (ادامهٔ همان)
+   لغو‌شده‌ها (canceled) مسیر را نمی‌بندند و فقط برای چک‌لیست
+   مرحلهٔ ۳ برمی‌گردند. صفحه‌بندی تا ۵۰ آیتم می‌رود؛ id اسنووفلِیک
+   رشته‌ای مقایسه می‌شود (تازه‌تر = بزرگ‌تر). */
+export type FarmerRequestState = {
+  activeSubmitted: MyRequestItem | null;
+  openDraft: MyRequestItem | null;
+  /* همهٔ آیتم‌های برگشته — برای محاسبهٔ چک‌لیست مراحل خانه */
+  all: MyRequestItem[];
+};
+
+export async function getFarmerRequestState(): Promise<FarmerRequestState> {
+  const page = await getMyRequests(1, 50);
+  const sorted = [...page.items].sort((a, b) =>
+    compareRequestIds(b.id, a.id),
+  ); // نزولی: تازه‌ترین اول
+  return {
+    activeSubmitted:
+      sorted.find((item) => item.statusCode === "submitted") ?? null,
+    openDraft: sorted.find((item) => item.statusCode === "draft") ?? null,
+    all: sorted,
+  };
 }

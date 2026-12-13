@@ -2,69 +2,102 @@ import { useEffect, useState } from "react";
 import { Loader2, TriangleAlert } from "lucide-react";
 import {
   ApiError,
-  compareRequestIds,
+  getFarmerRequestState,
   getFarmerSummary,
-  getMyRequests,
+  getSupplyRequest,
+  type FarmerRequestState,
   type FarmerSummary,
-  type MyRequestItem,
 } from "@/lib/supply";
 import WelcomeSection from "@/components/app/WelcomeSection";
 import StageChecklist from "./StageChecklist";
 import QuickActions from "./QuickActions";
 
 /* ══════════════════════════════════════════════════════════════
-   HomePage — صفحهٔ خانه با «مرحلهٔ واقعی» کشاورز (به‌جای دیتای ساختگی)
+   HomePage — صفحهٔ خانه؛ مغزِ «جریان تک‌درخواستی» کشاورز
 
    هنگام mount دو endpoint موجود بک‌اند به‌صورت موازی صدا زده می‌شود:
-     GET /api/farmers/me/summary    ← تلفن / کد ملی / پروفایل (مرحلهٔ ۱ و ۲)
-     GET /api/supply-requests/my    ← درخواست‌ها (مرحلهٔ ۳ و ۴ + پیش‌نویس باز)
+     GET /api/farmers/me/summary      ← تلفن / کد ملی / پروفایل (مرحلهٔ ۱ و ۲)
+     GET /api/supply-requests/my      ← وضعیت تک‌درخواستی (مرحلهٔ ۳ و ۴)
    یعنی endpoint تازه‌ای از بک‌اند لازم نیست؛ همین دو کافی است.
+
+   سه حالت ممکن (در هر لحظه فقط یک درخواست فعال وجود دارد):
+     tracking → درخواست ثبت‌شدهٔ فعال دارد → دکمهٔ «پیگیری درخواست»؛
+                درخواست جدید قفل است (فرم هم مستقلاً همین را چک می‌کند)
+     draft    → پیش‌نویس نیمه‌کاره دارد   → دکمهٔ «ادامهٔ درخواست» و
+                باز شدن همان پیش‌نویس (نت قطع شده / ول شده مشکلی نیست)
+     new      → هیچ درخواست فعالی ندارد  → دکمهٔ «ثبت درخواست نهاده»
 
    نگاشت ۴ مرحلهٔ چک‌لیست بر اساس فیلدهای موجود قرارداد:
      ۱) ثبت شماره تلفن            → summary.phone پر باشد
      ۲) اطلاعات شخصی و کد ملی     → summary.hasProfile و nationalId پر باشد
      ۳) مشخصات زمین و کشت         → در یکی از درخواست‌ها مساحت ثبت شده باشد
      ۴) انتخاب نهاده‌های موردنیاز  → درخواست «ثبت‌شده» (submitted) موجود باشد
-
    «مرحلهٔ جاری» = اولین مرحلهٔ ناتمام (۱..۴).
-   دکمهٔ اصلی کارت سبز:
-     - پیش‌نویس باز موجود است → «ادامهٔ ویرایش درخواست نهاده» و همان
-       پیش‌نویس با id دقیقش باز می‌شود
-     - همه‌چیز کامل است       → «ثبت درخواست جدید»
-     - در غیر این صورت        → «تکمیل فرم درخواست نهاده»
    ══════════════════════════════════════════════════════════════ */
 
 const NETWORK_ERROR =
   "ارتباط با سرور برقرار نشد؛ لطفاً اتصال اینترنت را بررسی کنید.";
 
 type HomePageProps = {
-  /* کلیک روی دکمه‌های فرم؛ با id پیش‌نویس (ادامه) یا بدون id (تازه) */
+  /* باز کردن فرم؛ با id پیش‌نویس (ادامه) یا بدون id (تازه) */
   onOpenForm: (draftId?: string | null) => void;
+  /* رفتن به صفحهٔ «پیگیری درخواست» وقتی درخواست ثبت‌شده فعال است */
+  onOpenTracking: () => void;
 };
 
-export default function HomePage({ onOpenForm }: HomePageProps) {
+export default function HomePage({ onOpenForm, onOpenTracking }: HomePageProps) {
   const [phase, setPhase] = useState<"loading" | "ready" | "loadError">(
     "loading",
   );
   const [loadError, setLoadError] = useState<string | null>(null);
   const [summary, setSummary] = useState<FarmerSummary | null>(null);
-  const [requests, setRequests] = useState<MyRequestItem[]>([]);
+  const [state, setState] = useState<FarmerRequestState | null>(null);
+  /* آیا اطلاعات هویتی (نام + کد ملی + موبایل) ثبت شده؟ — از پروفایل
+     یا از بدنهٔ خود درخواست فعال (کارت ۱ فرم حالا قابل ویرایش است و
+     مقدارش داخل پیش‌نویس/درخواست ذخیره می‌شود) */
+  const [identityDone, setIdentityDone] = useState(false);
   /* تغییر tick دوباره لود می‌کند (دکمهٔ «تلاش دوباره») */
   const [tick, setTick] = useState(0);
 
-  /* ── لود اولیه: summary + فهرست درخواست‌ها، موازی ── */
+  /* ── لود اولیه: summary + وضعیت تک‌درخواستی، موازی ── */
   useEffect(() => {
     let alive = true;
     setPhase("loading");
     (async () => {
       try {
-        const [summaryRes, pageRes] = await Promise.all([
+        const [summaryRes, requestState] = await Promise.all([
           getFarmerSummary(),
-          getMyRequests(1, 10),
+          getFarmerRequestState(),
         ]);
         if (!alive) return;
         setSummary(summaryRes);
-        setRequests(pageRes.items);
+        setState(requestState);
+
+        /* مرحلهٔ ۲ چک‌لیست: اگر پروفایل کامل بود همان کافی است؛ وگرنه
+           بدنهٔ درخواست فعال را می‌خوانیم — چون هویتی که کشاورز در
+           کارت ۱ فرم ثبت می‌کند داخل خود درخواست ذخیره می‌شود.
+           خواندنِ ناموفقِ detail مرحلهٔ ۲ را خراب نمی‌کند */
+        const profileDone = Boolean(
+          summaryRes.hasProfile &&
+            summaryRes.nationalId &&
+            summaryRes.nationalId.trim(),
+        );
+        const activeReq = requestState.activeSubmitted ?? requestState.openDraft;
+        if (profileDone || !activeReq) {
+          setIdentityDone(profileDone);
+        } else {
+          const detail = await getSupplyRequest(activeReq.id).catch(() => null);
+          if (!alive) return;
+          setIdentityDone(
+            Boolean(
+              detail &&
+                detail.farmerFullName?.trim() &&
+                detail.nationalId?.trim() &&
+                detail.mobile?.trim(),
+            ),
+          );
+        }
+
         setPhase("ready");
       } catch (err) {
         if (!alive) return;
@@ -77,7 +110,7 @@ export default function HomePage({ onOpenForm }: HomePageProps) {
     };
   }, [tick]);
 
-  if (phase !== "ready") {
+  if (phase !== "ready" || !state || !summary) {
     return (
       <main className="flex flex-1 flex-col items-center justify-center gap-3 py-16">
         {phase === "loading" ? (
@@ -108,57 +141,82 @@ export default function HomePage({ onOpenForm }: HomePageProps) {
     );
   }
 
-  /* ── محاسبهٔ مراحل از دیتای واقعی (summary اکنون قطعاً هست) ── */
+  /* ── حالت جاری کشاورز: فقط یکی از این سه ── */
+  const mode =
+    state.activeSubmitted !== null
+      ? "tracking"
+      : state.openDraft !== null
+        ? "draft"
+        : "new";
+  const draft = state.openDraft;
+
+  /* ── محاسبهٔ مراحل از دیتای واقعی ── */
   const checklist = [
     {
       label: "ثبت شماره تلفن",
-      done: Boolean(summary?.phone && summary.phone.trim()),
+      done: Boolean(summary.phone && summary.phone.trim()),
     },
     {
       label: "اطلاعات شخصی و کد ملی",
-      done: Boolean(
-        summary?.hasProfile && summary?.nationalId && summary.nationalId.trim(),
-      ),
+      done: identityDone,
     },
     {
       label: "مشخصات زمین و کشت",
-      done: requests.some((r) => r.totalAreaHectares > 0),
+      done: state.all.some((r) => r.totalAreaHectares > 0),
     },
     {
       label: "انتخاب نهاده های مورد نیاز",
-      done: requests.some((r) => r.statusCode === "submitted"),
+      done: state.all.some((r) => r.statusCode === "submitted"),
     },
   ];
 
-  const doneCount = checklist.filter((item) => item.done).length;
-  /* مرحلهٔ جاری = اولین مرحلهٔ ناتمام؛ اگر هر ۴ کامل بود همان ۴ */
   const firstIncomplete = checklist.findIndex((item) => !item.done);
   const currentStage =
     firstIncomplete === -1 ? checklist.length : firstIncomplete + 1;
 
-  /* تازه‌ترین پیش‌نویس باز (id اسنووفلِیک رشته‌ای مقایسه می‌شود) */
-  const openDraftId =
-    requests
-      .filter((r) => r.statusCode === "draft")
-      .sort((a, b) => compareRequestIds(b.id, a.id))[0]?.id ?? null;
-
-  const allDone = doneCount === checklist.length;
-  const ctaLabel = openDraftId
-    ? "ادامهٔ ویرایش درخواست نهاده"
-    : allDone
-      ? "ثبت درخواست جدید"
-      : "تکمیل فرم درخواست نهاده";
+  /* ── کارت سبز + کارت میان‌بر، بسته به حالت ── */
+  const cta =
+    mode === "tracking"
+      ? {
+          label: "پیگیری درخواست",
+          cardTitle: "درخواست شما در جریان است",
+          cardDesc:
+            "درخواست شما ثبت و برای بررسی به کارشناسان فرتاک ارسال شد؛ وضعیت و مرحلهٔ بعدی را در پیگیری ببینید.",
+          action: onOpenTracking,
+          hint: "وضعیت درخواست و مراحل بعدی",
+        }
+      : mode === "draft"
+        ? {
+            label: "ادامهٔ درخواست نهاده گندم",
+            cardTitle: "درخواست شما نیمه‌کاره است",
+            cardDesc:
+              "اطلاعاتی که قبلاً وارد کردید به‌صورت خودکار ذخیره شده؛ با زدن دکمهٔ زیر از همان‌جا ادامه دهید.",
+            action: () => onOpenForm(draft?.id ?? null),
+            hint: "ادامهٔ پیش‌نویس ذخیره‌شده",
+          }
+        : {
+            label: "ثبت درخواست نهاده گندم",
+            cardTitle: "فرم درخواست نهاده گندم",
+            cardDesc:
+              "مساحت و موقعیت زمین، وضعیت خاک و آب و نیازهایی مثل بذر و کود و خدمات را مشخص کنید.",
+            action: () => onOpenForm(null),
+            hint: "ثبت مساحت، خاک و نیازها",
+          };
 
   return (
     <main className="flex-1 overflow-y-auto">
       <div className="flex flex-col gap-4 pb-6">
         <WelcomeSection
           stage={currentStage}
-          ctaLabel={ctaLabel}
-          onNewRequest={() => onOpenForm(openDraftId)}
+          ctaLabel={cta.label}
+          cardTitle={cta.cardTitle}
+          cardDesc={cta.cardDesc}
+          onPrimary={cta.action}
         />
         <StageChecklist items={checklist} />
-        <QuickActions onNewRequest={() => onOpenForm(null)} />
+        <QuickActions
+          primary={{ title: cta.label, hint: cta.hint, onClick: cta.action }}
+        />
       </div>
     </main>
   );

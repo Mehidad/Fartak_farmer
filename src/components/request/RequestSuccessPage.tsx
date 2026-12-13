@@ -6,7 +6,7 @@ import { requestSuccessText, successSteps } from "@/data/mock";
 
    ساختار:
    ۱) بنر کرم استاندارد (مثل فرم): «مرحله ۳ از ۴» راست +
-      «بازگشت به لیست» چپ + تیتر و توضیح
+      «بازگشت به خانه» چپ + تیتر و توضیح
    ۲) تیک سبز بزرگ وسط صفحه (دایرهٔ تیره داخل حلقهٔ روشن)
       + متن سبز موفقیت + تیتر بزرگ + توضیح خاکستری
    ۳) کارت کرمِ کد رهگیری: برچسب و کد راست، آیکون سند چپ
@@ -27,15 +27,13 @@ import { requestSuccessText, successSteps } from "@/data/mock";
 type RequestSuccessPageProps = {
   /* کد رهگیری واقعی از پاسخ بک‌اند (SR-...) که بعد از ثبت موفق پر می‌شود */
   trackingCode: string;
-  onBack: () => void; // دکمهٔ سفید پایین: «بازگشت به خانه»
-  onBackList: () => void; // لینک بنر: «بازگشت به لیست» → درخواست‌های من (گام ۱۰)
-  onNext: () => void; // دکمهٔ سبز: رفتن به زمان‌بندی بازدید
+  onBack: () => void; // بنر و دکمهٔ سفید پایین: «بازگشت به خانه»
+  onNext: () => void; // دکمهٔ سبز: رفتن به صفحهٔ «پیگیری درخواست»
 };
 
 export default function RequestSuccessPage({
   trackingCode,
   onBack,
-  onBackList,
   onNext,
 }: RequestSuccessPageProps) {
   return (
@@ -49,7 +47,7 @@ export default function RequestSuccessPage({
           </span>
           <button
             type="button"
-            onClick={onBackList}
+            onClick={onBack}
             className="flex items-center gap-1 text-xs font-extrabold text-forest-700 transition-colors hover:text-forest-900"
           >
             {/* در RTL «برگشت» یعنی فلش رو به راست */}
