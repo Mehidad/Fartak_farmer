@@ -1,10 +1,8 @@
 import { useState } from "react";
 import AppShell from "@/components/app/AppShell";
 import AppHeader from "@/components/app/AppHeader";
-import WelcomeSection from "@/components/app/WelcomeSection";
+import HomePage from "@/components/home/HomePage";
 import DrawerMenu from "@/components/home/DrawerMenu";
-import StageChecklist from "@/components/home/StageChecklist";
-import QuickActions from "@/components/home/QuickActions";
 import RequestFormPage from "@/components/request/RequestFormPage";
 import RequestListPage from "@/components/request/RequestListPage";
 import RequestSuccessPage from "@/components/request/RequestSuccessPage";
@@ -47,13 +45,14 @@ export default function App() {
   const [trackingCode, setTrackingCode] = useState<string>(mockTrackingCode);
 
   /* گام ۱۰ — اگر از «درخواست‌های من» روی یک پیش‌نویس کلیک شده باشد،
-     id همان پیش‌نویس اینجا می‌نشیند تا فرم دقیقاً همان را باز کند */
-  const [editingDraftId, setEditingDraftId] = useState<number | null>(null);
+     id همان پیش‌نویس اینجا می‌نشیند تا فرم دقیقاً همان را باز کند.
+     (id اسنووفلِیک بک‌اند رشته است تا رقم‌های آخر گرد نشوند) */
+  const [editingDraftId, setEditingDraftId] = useState<string | null>(null);
 
   /* این تابع را به دکمه‌هایی می‌دهیم که فرم درخواست را باز می‌کنند.
      ورودی draftId اختیاری است — ولی دکمه‌های خانه بدون ورودی صدا
      می‌زنند تا MouseEvent react به‌عنوان id لو نرود */
-  const openRequestForm = (draftId?: number | null) => {
+  const openRequestForm = (draftId?: string | null) => {
     setMenuOpen(false); // اگر منو باز بود، ببند
     setEditingDraftId(draftId ?? null);
     setPage("request-form");
@@ -95,14 +94,8 @@ export default function App() {
       <AppHeader onMenuClick={() => setMenuOpen(true)} />
 
       {page === "home" ? (
-        /* ─── صفحهٔ خانه ─── */
-        <main className="flex-1 overflow-y-auto">
-          <div className="flex flex-col gap-4 pb-6">
-            <WelcomeSection onNewRequest={() => openRequestForm(null)} />
-            <StageChecklist />
-            <QuickActions onNewRequest={() => openRequestForm(null)} />
-          </div>
-        </main>
+        /* ─── صفحهٔ خانه (مرحلهٔ واقعی کشاورز از بک‌اند) ─── */
+        <HomePage onOpenForm={openRequestForm} />
       ) : page === "request-list" ? (
         /* ─── صفحهٔ درخواست‌های من (گام ۱۰ — فهرست واقعی بک‌اند) ─── */
         <RequestListPage
@@ -115,7 +108,7 @@ export default function App() {
             key باعث می‌شود با تغییر draftId کامپوننت از نو mount شود؛
             بعد از ثبت موفق: صفحهٔ «ثبت موفق درخواست» (گام ۸) */
         <RequestFormPage
-          key={String(editingDraftId)}
+          key={editingDraftId ?? "new"}
           draftId={editingDraftId}
           onBack={openRequestList}
           onSubmitted={openRequestSuccess}

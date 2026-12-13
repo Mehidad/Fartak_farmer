@@ -63,13 +63,15 @@ export type SupplyRequestPayload = {
 };
 
 export type SupplyRequestCreated = {
-  id: number;
+  /* id های بک‌اند اسنووفلِیک‌اند و در فرانت به‌صورت رشته نگه داشته
+     می‌شوند تا رقم‌های آخر در float64 جاوااسکریپت گرد نشوند (پایین را ببینید) */
+  id: string;
   trackingCode: string;
   isDraft?: boolean;
 };
 
 export type SubmitResult = {
-  id: number;
+  id: string;
   trackingCode: string;
   submittedAtUtc: string | null;
 };
@@ -77,7 +79,7 @@ export type SubmitResult = {
 export type RequestStatus = "draft" | "submitted" | "canceled";
 
 export type MyRequestItem = {
-  id: number;
+  id: string;
   trackingCode: string;
   statusLookupId: number;
   statusCode: RequestStatus;
@@ -97,7 +99,7 @@ export type MyRequestsPage = {
 };
 
 export type SupplyRequestDetail = {
-  id: number;
+  id: string;
   trackingCode: string;
   statusCode: RequestStatus;
   farmerFullName: string | null;
@@ -153,10 +155,39 @@ async function readError(res: Response): Promise<never> {
   );
 }
 
+/* ──────── گارد اسنووفلِیک — مهم‌ترین نکتهٔ این فایل ────────
+   id درخواست‌ها در بک‌اند «long» است (اسنووفلِیک ‎۱۹ رقم). جاوااسکریپت
+   فقط تا Number.MAX_SAFE_INTEGER (‎۹۰۰۷۱۹۹۲۵۴۷۴۰۹۹۱ ≈ ۱۶ رقم) عدد
+   صحیح دقیق دارد؛ JSON.parse یک id عددی ‎۱۹ رقمی را به نزدیک‌ترین
+   float گرد می‌کند و رقم‌های آخر عوض می‌شوند؛ مثلاً:
+     1581279982175391673  ←  JS می‌بیند:  1581279982175391700
+   بعد فرمت همان id گردشده را در URL می‌فرستد و بک‌اند جواب می‌دهد
+   «درخواست نهاده با شناسه ... یافت نشد».
+   راه‌حل سمت فرانت: قبل از JSON.parse، در «متن خام» پاسخ مقدار عددی
+   ‎۱۶ رقم به بالاِ فیلد id را به رشته تبدیل می‌کنیم تا رقم‌ها عیناً
+   حفظ شوند. اگر بک‌اند بعداً long را string سریال کند، این regex
+   دیگر چیزی عوض نمی‌کند و همه‌چیز همچنان درست می‌ماند. */
+function parseApiJson<T>(text: string): T {
+  const safe = text.replace(/("id"\s*:\s*)(\d{16,})/g, '$1"$2"');
+  return JSON.parse(safe) as T;
+}
+
+/* مقایسهٔ دو id اسنووفلِیک به‌صورت رشته‌ای؛ اول طول بعد ترتیب —
+   معادل مقایسهٔ عددیِ دقیق بدون از دست رفتن دقت */
+export function compareRequestIds(a: string, b: string): number {
+  return a.length !== b.length
+    ? a.length - b.length
+    : a < b
+      ? -1
+      : a > b
+        ? 1
+        : 0;
+}
+
 /* GET/POST/PUT موفق → JSON؛ ناموفق → ApiError با پیام فارسی */
 async function json<T>(res: Response): Promise<T> {
   if (!res.ok) await readError(res);
-  return (await res.json()) as T;
+  return parseApiJson<T>(await res.text());
 }
 
 /* ─────────── توابع API فرم درخواست نهاده ─────────── */
@@ -196,7 +227,7 @@ export async function createSupplyRequest(
 
 /* ۲) ذخیرهٔ خودکار/دستی پیش‌نویس — همیشه بدنهٔ کامل فعلی فرم */
 export async function saveDraft(
-  id: number,
+  id: string,
   payload: SupplyRequestPayload,
 ): Promise<void> {
   const res = await authFetch(`/supply-requests/${id}/draft`, {
@@ -209,7 +240,7 @@ export async function saveDraft(
 
 /* ۳) ثبت نهایی پیش‌نویسِ موجود */
 export async function submitExisting(
-  id: number,
+  id: string,
 ): Promise<SubmitResult> {
   return json<SubmitResult>(
     await authFetch(`/supply-requests/${id}/submit`, { method: "POST" }),
@@ -219,7 +250,7 @@ export async function submitExisting(
 /* ۴) لغو درخواست — پاسخ { message } است و به آن نیازی نداریم؛
       اگر بک‌اند لغو را رد کند (مثلاً وضعیت اجازه نمی‌دهد) همان
       پیام فارسی 400 از readError بیرون می‌آید و نمایش داده می‌شود */
-export async function cancelSupplyRequest(id: number): Promise<void> {
+export async function cancelSupplyRequest(id: string): Promise<void> {
   const res = await authFetch(`/supply-requests/${id}/cancel`, {
     method: "POST",
   });
@@ -240,7 +271,7 @@ export async function getMyRequests(
 
 /* ۶) جزئیات یک درخواست — برای ویرایش مجدد پیش‌نویس */
 export async function getSupplyRequest(
-  id: number,
+  id: string,
 ): Promise<SupplyRequestDetail> {
   return json<SupplyRequestDetail>(
     await authFetch(`/supply-requests/${id}`),
@@ -248,11 +279,12 @@ export async function getSupplyRequest(
 }
 
 /* آخرین پیش‌نویس بازِ کاربر (statusCode === "draft")؛ بر اساس id
-   مرتب می‌کنیم چون id های بک‌اند snowflake هستند — بزرگ‌تر = تازه‌تر */
+   مرتب می‌کنیم چون id های بک‌اند snowflake هستند — بزرگ‌تر = تازه‌تر.
+   (id اینجا رشته است — مقایسهٔ رشته‌ایِ اسنووفلِیک، نه تفریق عددی) */
 export async function findOpenDraft(): Promise<MyRequestItem | null> {
   const page = await getMyRequests(1, 10);
   const drafts = page.items
     .filter((item) => item.statusCode === "draft")
-    .sort((a, b) => b.id - a.id);
+    .sort((a, b) => compareRequestIds(b.id, a.id)); // نزولی: تازه‌ترین اول
   return drafts[0] ?? null;
 }

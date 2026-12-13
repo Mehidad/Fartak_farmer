@@ -32,7 +32,8 @@ import type { LucideIcon } from "lucide-react";
 
 /* ─── انواع مشترک (شکلِ هر تیکه دیتا) ─── */
 
-export type ChecklistItem = { label: string; done: boolean };
+/* نکته: چک‌لیست ۴ مرحلهٔ صفحهٔ خانه از mock خارج شد — حالا HomePage
+   وضعیت واقعی را از بک‌اند (summary + درخواست‌ها) حساب می‌کند. */
 
 export type QuickAction = {
   title: string; // عنوان کارت
@@ -54,15 +55,6 @@ export const farmer = {
   role: "کشاورز همکار فرتاک",
   initial: "ع", // حرف اول اسم برای آواتار
 };
-
-/* ─── چک‌لیست مرحله ۱ ─── */
-
-export const checklistItems: ChecklistItem[] = [
-  { label: "ثبت شماره تلفن", done: true },
-  { label: "اطلاعات شخصی و کد ملی", done: false },
-  { label: "مشخصات زمین و کشت", done: false },
-  { label: "انتخاب نهاده های مورد نیاز", done: false },
-];
 
 /* ─── سه کارت میان‌بر پایین صفحه ─── */
 

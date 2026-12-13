@@ -23,16 +23,25 @@ import { ArrowLeft, Sprout } from "lucide-react";
 
 type WelcomeSectionProps = {
   onNewRequest: () => void; // کلیک روی دکمهٔ سفید کارت
+  /* مرحلهٔ جاری کشاورز (۱..۴) — از HomePage بر اساس دیتای واقعی بک‌اند */
+  stage: number;
+  /* متن دکمهٔ کارت: «تکمیل فرم» / «ادامهٔ ویرایش» / «ثبت درخواست جدید» */
+  ctaLabel: string;
 };
 
-export default function WelcomeSection({ onNewRequest }: WelcomeSectionProps) {
+export default function WelcomeSection({
+  onNewRequest,
+  stage,
+  ctaLabel,
+}: WelcomeSectionProps) {
+  const faStage = stage.toLocaleString("fa-IR");
   return (
     <section className="px-4 pt-2">
       {/* سطر بالا: متن کوچک + بج سطح */}
       <div className="flex items-center justify-between">
         <p className="text-xs text-muted-foreground">شروع همکاری با فرتاک</p>
         <span className="rounded-full bg-gold-100 px-3 py-1 text-xs font-bold text-gold-600">
-          سطح ۱ از ۴
+          مرحلهٔ {faStage} از ۴
         </span>
       </div>
 
@@ -41,8 +50,8 @@ export default function WelcomeSection({ onNewRequest }: WelcomeSectionProps) {
         خوش آمدید! درخواست خود را تکمیل کنید
       </h1>
       <p className="mt-1.5 text-xs leading-6 text-muted-foreground">
-        شما در سطح ۱ هستید؛ اطلاعات مزرعه و نیازمندی‌های موردنیاز را ثبت
-        کنید.
+        شما در مرحلهٔ {faStage} هستید؛ اطلاعات زمین و نیازمندی‌های موردنیاز
+        را ثبت کنید.
       </p>
 
       {/* ─── کارت سبز تیره فرتاک ─── */}
@@ -57,7 +66,10 @@ export default function WelcomeSection({ onNewRequest }: WelcomeSectionProps) {
           <div className="grid h-12 w-12 place-items-center rounded-2xl bg-gold-400">
             <Sprout size={26} strokeWidth={2.2} className="text-forest-900" />
           </div>
-          <span className="text-sm font-medium text-white/75">قدم اول</span>
+          {/* لیبل بالای کارت: مرحلهٔ اول «قدم اول»، بعد از آن شمارهٔ مرحله */}
+        <span className="text-sm font-medium text-white/75">
+          {stage === 1 ? "قدم اول" : `مرحلهٔ ${faStage} از ۴`}
+        </span>
         </div>
 
         {/* تیتر کارت */}
@@ -81,7 +93,7 @@ export default function WelcomeSection({ onNewRequest }: WelcomeSectionProps) {
             hover:scale-[1.02] active:scale-[0.98]
           "
         >
-          تکمیل فرم درخواست نهاده
+          {ctaLabel}
           <ArrowLeft size={18} strokeWidth={2.4} />
         </button>
       </div>

@@ -68,7 +68,7 @@ function RequestCard({
   onCancel,
 }: {
   item: MyRequestItem;
-  onOpenDraft: (id: number) => void;
+  onOpenDraft: (id: string) => void;
   onCancel: (item: MyRequestItem) => void;
 }) {
   return (
@@ -150,7 +150,7 @@ function RequestCard({
 /* ═══════════════════ خود صفحه ═══════════════════ */
 type RequestListPageProps = {
   onBack: () => void; // بازگشت به خانه
-  onOpenDraft: (id: number) => void; // ادامهٔ ویرایش یک پیش‌نویس
+  onOpenDraft: (id: string) => void; // ادامهٔ ویرایش یک پیش‌نویس (id رشته‌ای اسنووفلِیک)
   onCreate: () => void; // ثبت درخواست جدید (حالت خالی)
 };
 

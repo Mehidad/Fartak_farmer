@@ -302,7 +302,7 @@ type RequestFormPageProps = {
   onSubmitted: (trackingCode: string) => void;
   /* اختیاری — id یک پیش‌نویس مشخص برای ادامهٔ ویرایش از «درخواست‌های من»؛
      بدون آن: تازه‌ترین پیش‌نویس باز ادامه می‌یابد یا پیش‌نویس تازه ساخته می‌شود */
-  draftId?: number | null;
+  draftId?: string | null;
 };
 
 export default function RequestFormPage({
@@ -325,7 +325,7 @@ export default function RequestFormPage({
   const [irrigations, setIrrigations] = useState<LookupOption[]>([]);
   const [needOptions, setNeedOptions] = useState<LookupOption[]>([]);
   const [varieties, setVarieties] = useState<Variety[]>([]);
-  const [requestId, setRequestId] = useState<number | null>(null);
+  const [requestId, setRequestId] = useState<string | null>(null);
 
   /* ── وضعیت فرم و ذخیره‌سازی ── */
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
