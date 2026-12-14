@@ -16,6 +16,7 @@ import {
   FlaskConical,
   Leaf,
   Loader2,
+  Pencil,
   Plus,
   Sprout,
   Tractor,
@@ -23,6 +24,7 @@ import {
   Truck,
   Users,
   Warehouse,
+  X,
   type LucideIcon,
 } from "lucide-react";
 import {
@@ -35,6 +37,7 @@ import {
   getWheatVarieties,
   saveDraft,
   submitExisting,
+  updateFarmerProfile,
   type FarmerSummary,
   type LookupOption,
   type SupplyRequestDetail,
@@ -51,23 +54,25 @@ import {
         - درخواست ثبت‌شدهٔ فعال → phase=blocked (درخواست جدید ممنوع)
         - پیش‌نویس باز        → ادامهٔ همان (id + فرم از detail)
         - هیچ‌کدام            → POST {isDraft:true} پیش‌نویس تازه
-   ۲) هر تغییر فیلد (شامل اطلاعات هویتی کارت ۱) → ۱.۵ ثانیه debounce
-      → PUT draft با بدنهٔ کامل + شاخص «در حال ذخیره / ذخیره شد»
-      یعنی وسطِ پر کردن ول کند یا نت قطع شود، بعداً ادامه می‌دهد
-   ۳) دکمهٔ «ثبت درخواست و ادامه» تا برقرار بودن اعتبارسنجی (شامل
-      کد ملی ۱۰ رقمی و موبایل ۱۱ رقمی) غیرفعال است؛
+   ۲) هر تغییر فیلد → ۱.۵ ثانیه debounce → PUT draft با بدنهٔ کامل +
+      شاخص «در حال ذخیره / ذخیره شد» یعنی وسطِ پر کردن ول کند یا نت
+      قطع شود، بعداً ادامه می‌دهد
+   ۳) اطلاعات هویتی دیگر در payload درخواست نیست (بریف تازهٔ بک‌اند):
+      کارت ۱ فقط‌خواندنی از GET farmers/me/summary خوانده می‌شود و با
+      دیالوگ «ویرایش مشخصات هویتی» از PUT farmers/me/profile به‌روز
+      می‌شود؛ موبایل شمارهٔ ورود است و قابل تغییر نیست
+   ۴) دکمهٔ «ثبت درخواست و ادامه» تا کامل بودن پروفایل هویتی (نام +
+      کد ملی معتبر) و اعتبارسنجی بقیهٔ کارت‌ها غیرفعال است؛
       با id → PUT draft + POST submit، بدون id → POST یک‌جا
-   ۴) بعد از موفقیت، App با trackingCode واقعی صفحهٔ موفقیت را باز
+   ۵) بعد از موفقیت، App با trackingCode واقعی صفحهٔ موفقیت را باز
       می‌کند
    ══════════════════════════════════════════════════════════════ */
 
 /* همهٔ فیلدهای قابل ویرایش فرم؛ id های کامبو به‌صورت رشتهٔ «"" | "9101"»
    نگه داشته می‌شوند تا با value خود <select> مستقیم جور باشند */
 type FormState = {
-  // کارت ۱ — اطلاعات هویتی (قابل ویرایش؛ از پروفایل پیش‌پر می‌شود)
-  fullName: string;
-  nationalId: string;
-  mobile: string;
+  /* کارت ۱ — اطلاعات هویتی در فرم و payload نیست؛ فقط‌خواندنی از
+     پروفایل + دیالوگ ویرایش مشخصات (ProfileEditDialog پایین) */
   // کارت ۲ — زمین و کشت
   totalArea: string;
   wheatArea: string;
@@ -85,9 +90,6 @@ type FormState = {
 };
 
 const EMPTY_FORM: FormState = {
-  fullName: "",
-  nationalId: "",
-  mobile: "",
   totalArea: "",
   wheatArea: "",
   ownershipId: "",
@@ -147,20 +149,25 @@ function normalizeDigits(raw: string): string {
     .replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)));
 }
 
-/* کد ملی دقیقاً ۱۰ رقم؛ موبایل ۱۱ رقم و با ۰۹ شروع می‌شود */
-const nationalIdOk = (v: string) => /^\d{10}$/.test(normalizeDigits(v).trim());
-const mobileOk = (v: string) => /^09\d{9}$/.test(normalizeDigits(v).trim());
+/* کد ملی ۱۰ رقم با رقم کنترل معتبر — همان قاعدهٔ بک‌اند؛ اگر فرانت
+   همین را چک کند کاربر پیام آنی می‌گیرد، نه ۴۰۰ بعد از ارسال.
+   ده رقم یکسان هم طبق استاندارد نامعتبر است */
+export function nationalIdOk(raw: string): boolean {
+  const v = normalizeDigits(raw).trim();
+  if (!/^\d{10}$/.test(v) || /^(\d)\1{9}$/.test(v)) return false;
+  const sum = [...v.slice(0, 9)].reduce(
+    (acc, d, i) => acc + Number(d) * (10 - i),
+    0,
+  );
+  const rem = sum % 11;
+  return rem < 2 ? Number(v[9]) === rem : Number(v[9]) === 11 - rem;
+}
 
-/* بدنهٔ کامل payload از وضعیت فعلی فرم — جدول نگاشت بریف.
-   اطلاعات هویتی از خود فرم می‌آید (کارت ۱ قابل ویرایش است)؛
-   ارقام فارسی قبل از ارسال به لاتین تبدیل می‌شوند */
+/* بدنهٔ کامل payload از وضعیت فعلی فرم — بریف تازهٔ بک‌اند: هویتی
+   (نام/کد ملی/موبایل/regionId) دیگر در payload درخواست نیست؛ بک‌اند
+   این فیلدها را نمی‌پذیرد و هویت فقط از پروفایل کشاورز می‌آید */
 function buildPayload(form: FormState): SupplyRequestPayload {
   return {
-    farmerFullName: form.fullName.trim() || null,
-    nationalId: normalizeDigits(form.nationalId).trim() || null,
-    mobile: normalizeDigits(form.mobile).trim() || null,
-    // فعلاً endpoint فهرست مناطق وجود ندارد → همیشه null (طبق بریف)
-    regionId: null,
     totalAreaHectares: parseFaNumber(form.totalArea) ?? 0,
     wheatAreaHectares: parseFaNumber(form.wheatArea) ?? 0,
     landOwnershipLookupId: form.ownershipId ? Number(form.ownershipId) : null,
@@ -178,9 +185,6 @@ function buildPayload(form: FormState): SupplyRequestPayload {
 /* جزئیات پیش‌نویسِ خوانده‌شده از بک → وضعیت فرم (ویرایش مجدد) */
 function detailToForm(d: SupplyRequestDetail): FormState {
   return {
-    fullName: d.farmerFullName ?? "",
-    nationalId: d.nationalId ?? "",
-    mobile: d.mobile ?? "",
     totalArea: d.totalAreaHectares ? String(d.totalAreaHectares) : "",
     wheatArea: d.wheatAreaHectares ? String(d.wheatAreaHectares) : "",
     ownershipId: d.landOwnershipLookupId ? String(d.landOwnershipLookupId) : "",
@@ -319,6 +323,226 @@ function ItemRow({
   );
 }
 
+/* ─── فیلد فقط‌خواندنی کارت ۱ — مقدار از پروفایل کشاورز می‌آید ─── */
+function IdentityField({
+  label,
+  value,
+  ltr,
+  hint,
+}: {
+  label: string;
+  value: string;
+  ltr?: boolean;
+  hint?: string;
+}) {
+  return (
+    <label className="flex flex-col gap-1.5">
+      <span className={labelClass}>{label}</span>
+      <input
+        type="text"
+        readOnly
+        dir={ltr ? "ltr" : undefined}
+        value={value}
+        className={readonlyClass + (ltr ? " text-right" : "")}
+      />
+      {hint && (
+        <span className="text-[10px] leading-4 text-muted-foreground">
+          {hint}
+        </span>
+      )}
+    </label>
+  );
+}
+
+/* ─── دیالوگ ویرایش مشخصات هویتی — PUT /farmers/me/profile ───
+   موبایل نمایش داده می‌شود ولی قابل ویرایش نیست (شمارهٔ ورود است).
+   فقط فیلدهایی که فرانت می‌تواند از summary پیش‌پر کند ارسال
+   می‌شوند؛ فیلدهای regionId/address از قابلیت PUT فعلاً دست‌نخورده
+   می‌مانند چون منبعی برای پیش‌پر کردنشان نداریم و طبق قرارداد مقدار
+   تهی یعنی «پاک شدن» — ارسال تهیِ ناخواسته یعنی از بین بردن داده */
+function ProfileEditDialog({
+  summary,
+  onClose,
+  onSaved,
+}: {
+  summary: FarmerSummary;
+  onClose: () => void;
+  onSaved: (updated: FarmerSummary) => void;
+}) {
+  const [fullName, setFullName] = useState(summary.fullName ?? "");
+  const [nationalId, setNationalId] = useState(summary.nationalId ?? "");
+  const [village, setVillage] = useState(summary.village ?? "");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const fullNameError =
+    fullName.trim() === "" ? "نام و نام خانوادگی را وارد کنید" : null;
+  const nationalIdError =
+    nationalId.trim() === "" || nationalIdOk(nationalId)
+      ? null
+      : "کد ملی باید ۱۰ رقم با رقم کنترل معتبر باشد";
+
+  const canSave = !saving && !fullNameError && !nationalIdError;
+
+  const handleSave = async () => {
+    if (!canSave) return;
+    setSaving(true);
+    setError(null);
+    try {
+      const updated = await updateFarmerProfile({
+        fullName: fullName.trim(),
+        nationalId: normalizeDigits(nationalId).trim(),
+        village: village.trim(), // تهی = پاک شدن روستا (طبق قرارداد)
+      });
+      onSaved(updated); // پاسخ، همان summary به‌روز است
+    } catch (err) {
+      setError(
+        err instanceof ApiError
+          ? err.message
+          : "ارتباط با سرور برقرار نشد؛ لطفاً اتصال اینترنت را بررسی کنید.",
+      );
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 sm:items-center"
+      onClick={saving ? undefined : onClose}
+    >
+      <div
+        className="w-full max-w-[420px] rounded-t-3xl bg-white p-5 shadow-xl sm:rounded-3xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between">
+          <h3 className="text-base font-extrabold text-forest-800">
+            ویرایش مشخصات هویتی
+          </h3>
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={saving}
+            aria-label="بستن"
+            className="grid size-8 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-muted"
+          >
+            <X size={16} />
+          </button>
+        </div>
+        <p className="mt-1 text-[11px] leading-5 text-muted-foreground">
+          این مشخصات متعلق به حساب شماست و در همهٔ درخواست‌ها استفاده می‌شود
+        </p>
+
+        <div className="mt-4 flex flex-col gap-3">
+          <label className="flex flex-col gap-1.5">
+            <span className={labelClass}>نام و نام خانوادگی</span>
+            <input
+              type="text"
+              placeholder="مثلا علی محمدی"
+              value={fullName}
+              onChange={(e) => setFullName(e.target.value)}
+              className={inputClass}
+            />
+            {fullNameError && (
+              <span className="text-[11px] font-bold text-red-600">
+                {fullNameError}
+              </span>
+            )}
+          </label>
+          <label className="flex flex-col gap-1.5">
+            <span className={labelClass}>کد ملی</span>
+            <input
+              type="text"
+              dir="ltr"
+              inputMode="numeric"
+              placeholder="۱۰ رقم"
+              value={nationalId}
+              onChange={(e) => setNationalId(e.target.value)}
+              className={inputClass + " text-right"}
+            />
+            {nationalIdError && (
+              <span className="text-[11px] font-bold text-red-600">
+                {nationalIdError}
+              </span>
+            )}
+          </label>
+          <label className="flex flex-col gap-1.5">
+            <span className={labelClass}>روستا</span>
+            <input
+              type="text"
+              placeholder="مثلا دهنو"
+              value={village}
+              onChange={(e) => setVillage(e.target.value)}
+              className={inputClass}
+            />
+            <span className="text-[10px] leading-4 text-muted-foreground">
+              خالی گذاشتن یعنی پاک شدن روستا
+            </span>
+          </label>
+          <label className="flex flex-col gap-1.5">
+            <span className={labelClass}>شمارهٔ موبایل</span>
+            <input
+              type="text"
+              readOnly
+              dir="ltr"
+              value={summary.phone || "—"}
+              className={readonlyClass + " text-right"}
+            />
+            <span className="text-[10px] leading-4 text-muted-foreground">
+              شمارهٔ موبایل، شمارهٔ ورود شماست و قابل تغییر نیست
+            </span>
+          </label>
+          <label className="flex flex-col gap-1.5">
+            <span className={labelClass}>منطقه</span>
+            <input
+              type="text"
+              readOnly
+              value={summary.regionName || "ثبت نشده"}
+              className={readonlyClass}
+            />
+            <span className="text-[10px] leading-4 text-muted-foreground">
+              ویرایش منطقه فعلاً در دسترس نیست
+            </span>
+          </label>
+        </div>
+
+        {error && (
+          <div className="mt-3 flex items-start gap-2 rounded-2xl border border-red-200 bg-red-50 px-4 py-3">
+            <TriangleAlert size={15} className="mt-0.5 shrink-0 text-red-500" />
+            <span className="text-xs font-bold leading-5 text-red-700">
+              {error}
+            </span>
+          </div>
+        )}
+
+        <div className="mt-5 grid grid-cols-2 gap-3">
+          <button
+            type="button"
+            onClick={() => void handleSave()}
+            disabled={!canSave}
+            className={
+              "flex h-12 items-center justify-center gap-2 rounded-2xl text-[13px] font-extrabold text-white transition-transform duration-150 active:scale-[0.98] " +
+              (canSave
+                ? "bg-forest-800 hover:bg-forest-900"
+                : "cursor-not-allowed bg-forest-800/40")
+            }
+          >
+            {saving && <Loader2 size={16} className="animate-spin" />}
+            {saving ? "در حال ذخیره…" : "ذخیره"}
+          </button>
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={saving}
+            className="h-12 rounded-2xl border border-border bg-white text-[13px] font-extrabold text-forest-900 transition-colors hover:bg-muted"
+          >
+            انصراف
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /* ═══════════════════ خود صفحهٔ فرم ═══════════════════ */
 type RequestFormPageProps = {
   onBack: () => void;
@@ -337,17 +561,6 @@ type BlockedInfo = {
   statusTitle: string | null;
   submitted: boolean;
 };
-
-/* هویت فرم: مقدار ذخیره‌شدهٔ پیش‌نویس ملاک است؛ اگر خالی بود، از
-   پروفایل کشاورز (me/summary) پیش‌پُر می‌شود */
-function withIdentity(form: FormState, s: FarmerSummary | null): FormState {
-  return {
-    ...form,
-    fullName: form.fullName || s?.fullName || "",
-    nationalId: form.nationalId || s?.nationalId || "",
-    mobile: form.mobile || s?.phone || "",
-  };
-}
 
 export default function RequestFormPage({
   onBack,
@@ -373,6 +586,8 @@ export default function RequestFormPage({
   const [needOptions, setNeedOptions] = useState<LookupOption[]>([]);
   const [varieties, setVarieties] = useState<Variety[]>([]);
   const [requestId, setRequestId] = useState<string | null>(null);
+  /* دیالوگ ویرایش مشخصات هویتی (کارت ۱) */
+  const [profileOpen, setProfileOpen] = useState(false);
 
   /* ── وضعیت فرم و ذخیره‌سازی ── */
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
@@ -461,7 +676,7 @@ export default function RequestFormPage({
             return;
           }
           setRequestId(detail.id);
-          setForm(withIdentity(detailToForm(detail), summaryRes));
+          setForm(detailToForm(detail));
         } else if (state?.activeSubmitted) {
           /* قانون تک‌درخواستی: درخواست ثبت‌شدهٔ فعال دارید →
              درخواست جدید ممنوع؛ فقط پیگیری */
@@ -486,13 +701,13 @@ export default function RequestFormPage({
             return;
           }
           setRequestId(detail.id);
-          setForm(withIdentity(detailToForm(detail), summaryRes));
+          setForm(detailToForm(detail));
         } else {
           /* هیچ درخواست فعالی نیست: پیش‌نویس تازه می‌سازیم تا id داشته باشیم */
           const created = await createSupplyRequest(true);
           if (!alive) return;
           setRequestId(created.id);
-          setForm(withIdentity(EMPTY_FORM, summaryRes));
+          setForm(EMPTY_FORM);
         }
 
         suppressSave.current = true; // prefill نباید ذخیره شود
@@ -547,15 +762,16 @@ export default function RequestFormPage({
     setSaveState("saving"); // بلافاصله شاخص «در حال ذخیره» می‌شود
   };
 
-  /* ── اعتبارسنجی سمت کلاینت برای فعال‌شدن دکمهٔ ثبت (بریف §۵) ──
-     اطلاعات هویتی هم بخشی از اعتبارسنجی است: نام + کد ملی ۱۰ رقمی
-     + موبایل ۱۱ رقمیِ با ۰۹ — مرحلهٔ ۲ از ۴ سفر کشاورز */
+  /* ── اعتبارسنجی سمت کلاینت برای فعال‌شدن دکمهٔ ثبت ──
+     پروفایل هویتی هم باید کامل باشد (نام + کد ملی) — چون هویت دیگر
+     در payload درخواست نیست و فقط از پروفایل می‌آید */
   const total = parseFaNumber(form.totalArea);
   const wheat = parseFaNumber(form.wheatArea);
-  const identityValid =
-    form.fullName.trim().length > 0 &&
-    nationalIdOk(form.nationalId) &&
-    mobileOk(form.mobile);
+  const identityValid = Boolean(
+    summary?.hasProfile &&
+      summary?.fullName?.trim() &&
+      summary?.nationalId?.trim(),
+  );
   const canSubmit = useMemo(
     () =>
       total !== null && total > 0 &&
@@ -705,16 +921,8 @@ export default function RequestFormPage({
     );
   }
 
-  /* منطقه/روستا همچنان از پروفایل می‌آید (فقط‌خواندنی)؛ بقیهٔ کارت ۱
-     حالا قابل ویرایش است — فرمت نامعتبر خطای زیر فیلد می‌گیرد */
-  const nationalIdError =
-    form.nationalId.trim() && !nationalIdOk(form.nationalId)
-      ? "کد ملی باید دقیقاً ۱۰ رقم باشد"
-      : null;
-  const mobileError =
-    form.mobile.trim() && !mobileOk(form.mobile)
-      ? "شماره موبایل باید ۱۱ رقم باشد و با ۰۹ شروع شود"
-      : null;
+  /* کارت ۱ فقط‌خواندنی است و از پروفایل می‌آید؛ کامل نبودن پروفایل
+     با بنر داخل کارت + دیالوگ «ویرایش مشخصات هویتی» مدیریت می‌شود */
   const regionText = summary
     ? [summary.regionName, summary.village].filter(Boolean).join(" — ")
     : "";
@@ -750,73 +958,55 @@ export default function RequestFormPage({
         onSubmit={handleSubmit}
         className="flex flex-col gap-4 px-4 pb-6 pt-4"
       >
-        {/* کارت ۱ — اطلاعات هویتی (پیش‌پُر از پروفایل؛ قابل ویرایش) */}
+        {/* کارت ۱ — اطلاعات هویتی (فقط‌خواندنی از پروفایل + دیالوگ ویرایش) */}
         <FormSection
           num="۱"
           title="اطلاعات هویتی"
-          desc="از پروفایل شما پر شده؛ در صورت نیاز ویرایش کنید"
+          desc="از پروفایل شما خوانده می‌شود؛ برای تغییر از دکمهٔ ویرایش استفاده کنید"
         >
-          <label className="flex flex-col gap-1.5">
-            <span className={labelClass}>نام و نام خانوادگی</span>
-            <input
-              type="text"
-              placeholder="مثلا علی محمدی"
-              value={form.fullName}
-              onChange={(e) => updateForm({ fullName: e.target.value })}
-              className={inputClass}
+          {!identityValid && (
+            <div className="flex items-start gap-2 rounded-xl border border-gold-400 bg-gold-50 px-3 py-2.5">
+              <TriangleAlert
+                size={14}
+                className="mt-0.5 shrink-0 text-gold-600"
+              />
+              <p className="text-[11px] font-bold leading-5 text-gold-600">
+                نام و کد ملی شما هنوز کامل ثبت نشده است؛ برای ادامهٔ ثبت
+                درخواست، مشخصات هویتی را کامل کنید.
+              </p>
+            </div>
+          )}
+          <div className="grid grid-cols-2 gap-3">
+            <IdentityField
+              label="نام و نام خانوادگی"
+              value={summary?.fullName || "ثبت نشده"}
             />
-            {form.fullName.trim() === "" && (
-              <span className="text-[11px] font-bold text-gold-600">
-                برای ادامه، نام و نام خانوادگی را وارد کنید
-              </span>
-            )}
-          </label>
-          <label className="flex flex-col gap-1.5">
-            <span className={labelClass}>کد ملی</span>
-            <input
-              type="text"
-              dir="ltr"
-              inputMode="numeric"
-              placeholder="۱۰ رقم — مثلا 0012345678"
-              value={form.nationalId}
-              onChange={(e) => updateForm({ nationalId: e.target.value })}
-              className={inputClass + " text-right"}
+            <IdentityField
+              label="کد ملی"
+              value={summary?.nationalId || "ثبت نشده"}
+              ltr
             />
-            {nationalIdError && (
-              <span className="text-[11px] font-bold text-red-600">
-                {nationalIdError}
-              </span>
-            )}
-          </label>
-          <label className="flex flex-col gap-1.5">
-            <span className={labelClass}>شماره تماس</span>
-            <input
-              type="text"
-              dir="ltr"
-              inputMode="tel"
-              placeholder="09xxxxxxxxx"
-              value={form.mobile}
-              onChange={(e) => updateForm({ mobile: e.target.value })}
-              className={inputClass + " text-right"}
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <IdentityField
+              label="شمارهٔ موبایل"
+              value={summary?.phone || "ثبت نشده"}
+              ltr
+              hint="شمارهٔ ورود؛ قابل تغییر نیست"
             />
-            {mobileError && (
-              <span className="text-[11px] font-bold text-red-600">
-                {mobileError}
-              </span>
-            )}
-          </label>
-          <label className="flex flex-col gap-1.5">
-            <span className={labelClass}>منطقه / روستا</span>
-            <input
-              type="text"
-              readOnly
+            <IdentityField
+              label="منطقه / روستا"
               value={regionText || "ثبت نشده"}
-              className={readonlyClass}
             />
-            <span className="text-[10px] leading-4 text-muted-foreground">
-              منطقه از پروفایل شما می‌آید و فعلاً قابل ویرایش نیست
-            </span>
-          </label>
+          </div>
+          <button
+            type="button"
+            onClick={() => setProfileOpen(true)}
+            className="mt-1 flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-forest-300 bg-forest-50 text-[13px] font-extrabold text-forest-800 transition-colors hover:bg-forest-100"
+          >
+            <Pencil size={15} strokeWidth={2.4} />
+            ویرایش مشخصات هویتی
+          </button>
         </FormSection>
 
         {/* کارت ۲ — زمین و کشت */}
@@ -1016,6 +1206,18 @@ export default function RequestFormPage({
           </button>
         </div>
       </form>
+
+      {/* دیالوگ ویرایش مشخصات هویتی — نتیجه، همان summary به‌روز است */}
+      {profileOpen && summary && (
+        <ProfileEditDialog
+          summary={summary}
+          onClose={() => setProfileOpen(false)}
+          onSaved={(updated) => {
+            setSummary(updated);
+            setProfileOpen(false);
+          }}
+        />
+      )}
     </main>
   );
 }

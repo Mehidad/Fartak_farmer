@@ -4,7 +4,6 @@ import {
   ApiError,
   getFarmerRequestState,
   getFarmerSummary,
-  getSupplyRequest,
   type FarmerRequestState,
   type FarmerSummary,
 } from "@/lib/supply";
@@ -29,7 +28,7 @@ import QuickActions from "./QuickActions";
 
    نگاشت ۴ مرحلهٔ چک‌لیست بر اساس فیلدهای موجود قرارداد:
      ۱) ثبت شماره تلفن            → summary.phone پر باشد
-     ۲) اطلاعات شخصی و کد ملی     → summary.hasProfile و nationalId پر باشد
+     ۲) اطلاعات شخصی و کد ملی     → summary.hasProfile و نام و nationalId پر باشد
      ۳) مشخصات زمین و کشت         → در یکی از درخواست‌ها مساحت ثبت شده باشد
      ۴) انتخاب نهاده‌های موردنیاز  → درخواست «ثبت‌شده» (submitted) موجود باشد
    «مرحلهٔ جاری» = اولین مرحلهٔ ناتمام (۱..۴).
@@ -52,9 +51,9 @@ export default function HomePage({ onOpenForm, onOpenTracking }: HomePageProps) 
   const [loadError, setLoadError] = useState<string | null>(null);
   const [summary, setSummary] = useState<FarmerSummary | null>(null);
   const [state, setState] = useState<FarmerRequestState | null>(null);
-  /* آیا اطلاعات هویتی (نام + کد ملی + موبایل) ثبت شده؟ — از پروفایل
-     یا از بدنهٔ خود درخواست فعال (کارت ۱ فرم حالا قابل ویرایش است و
-     مقدارش داخل پیش‌نویس/درخواست ذخیره می‌شود) */
+  /* آیا پروفایل هویتی (نام + کد ملی) کامل است؟ — ملاک فقط پروفایل
+     است؛ طبق بریف تازهٔ بک‌اند هویت دیگر در بدنهٔ درخواست‌ها ذخیره
+     نمی‌شود و با PUT /farmers/me/profile (دیالوگ فرم) به‌روز می‌شود */
   const [identityDone, setIdentityDone] = useState(false);
   /* تغییر tick دوباره لود می‌کند (دکمهٔ «تلاش دوباره») */
   const [tick, setTick] = useState(0);
@@ -73,30 +72,16 @@ export default function HomePage({ onOpenForm, onOpenTracking }: HomePageProps) 
         setSummary(summaryRes);
         setState(requestState);
 
-        /* مرحلهٔ ۲ چک‌لیست: اگر پروفایل کامل بود همان کافی است؛ وگرنه
-           بدنهٔ درخواست فعال را می‌خوانیم — چون هویتی که کشاورز در
-           کارت ۱ فرم ثبت می‌کند داخل خود درخواست ذخیره می‌شود.
-           خواندنِ ناموفقِ detail مرحلهٔ ۲ را خراب نمی‌کند */
-        const profileDone = Boolean(
-          summaryRes.hasProfile &&
-            summaryRes.nationalId &&
-            summaryRes.nationalId.trim(),
+        /* مرحلهٔ ۲ چک‌لیست: ملاک فقط پروفایل است — چون هویتی دیگر در
+           بدنهٔ درخواست ذخیره نمی‌شود و detail هم هویت را زنده از
+           پروفایل می‌خواند، پس خواندن جداگانهٔ detail لازم نیست */
+        setIdentityDone(
+          Boolean(
+            summaryRes.hasProfile &&
+              summaryRes.fullName?.trim() &&
+              summaryRes.nationalId?.trim(),
+          ),
         );
-        const activeReq = requestState.activeSubmitted ?? requestState.openDraft;
-        if (profileDone || !activeReq) {
-          setIdentityDone(profileDone);
-        } else {
-          const detail = await getSupplyRequest(activeReq.id).catch(() => null);
-          if (!alive) return;
-          setIdentityDone(
-            Boolean(
-              detail &&
-                detail.farmerFullName?.trim() &&
-                detail.nationalId?.trim() &&
-                detail.mobile?.trim(),
-            ),
-          );
-        }
 
         setPhase("ready");
       } catch (err) {

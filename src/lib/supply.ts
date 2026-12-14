@@ -43,12 +43,10 @@ export type FarmerSummary = {
   village: string | null;
 };
 
-/* بدنهٔ ثبت/ویرایش — جدول «نگاشت فیلدهای فرم ← payload» بریف */
+/* بدنهٔ ثبت/ویرایش — بریف تازهٔ بک‌اند: فیلدهای هویتی (نام، کد ملی،
+   موبایل، regionId) دیگر در payload درخواست پذیرفته نمی‌شوند؛ هویت
+   فقط از پروفایل کشاورز می‌آید (GET me/summary، PUT me/profile) */
 export type SupplyRequestPayload = {
-  farmerFullName: string | null;
-  nationalId: string | null;
-  mobile: string | null;
-  regionId: number | null; // فعلاً همیشه null — endpoint فهرست مناطق نیست
   totalAreaHectares: number;
   wheatAreaHectares: number;
   landOwnershipLookupId: number | null;
@@ -192,9 +190,34 @@ async function json<T>(res: Response): Promise<T> {
 
 /* ─────────── توابع API فرم درخواست نهاده ─────────── */
 
-/* الف) پیش‌پرکردن بخش ۱ — اسنپ‌شات کشاورز */
+/* الف) پیش‌پرکردن بخش ۱ — اسنپ‌شات کشاورز:
+   { hasProfile, fullName, phone, nationalId, regionId, regionName, village } */
 export async function getFarmerSummary(): Promise<FarmerSummary> {
   return json<FarmerSummary>(await authFetch("/farmers/me/summary"));
+}
+
+/* ویرایش بخش ۱ — PUT /api/farmers/me/profile (بریف بک‌اند)
+   فیلدها اختیاری‌اند: مقدار تهی «» یعنی پاک شدن آن فیلد؛ نبودِ فیلد
+   یعنی دست‌نخورده. موبایل قابل ویرایش نیست (شمارهٔ ورود است) و کد ملی
+   باید ۱۰ رقم با رقم کنترل معتبر باشد وگرنه ۴۰۰ فارسی برمی‌گردد.
+   پاسخ موفق: همان summary به‌روز */
+export type FarmerProfilePatch = {
+  fullName?: string;
+  nationalId?: string;
+  regionId?: number;
+  village?: string;
+  address?: string;
+};
+
+export async function updateFarmerProfile(
+  patch: FarmerProfilePatch,
+): Promise<FarmerSummary> {
+  return json<FarmerSummary>(
+    await authFetch("/farmers/me/profile", {
+      method: "PUT",
+      body: JSON.stringify(patch),
+    }),
+  );
 }
 
 /* ب) کامبوهای فرم — پاسخ همیشه [{ id, code, title, sortOrder }] */
