@@ -4,16 +4,21 @@ import {
   ChevronRight,
   FileText,
   Loader2,
+  MapPin,
   Plus,
   TriangleAlert,
+  UserCheck,
   XCircle,
 } from "lucide-react";
 import {
   ApiError,
   cancelSupplyRequest,
   getFarmerRequestState,
+  getSupplyRequest,
   type MyRequestItem,
+  type SupplyRequestDetail,
 } from "@/lib/supply";
+import { FarmLocationMiniMap } from "./FarmLocationPicker";
 
 /* ══════════════════════════════════════════════════════════════
    RequestStatusPage — «پیگیری درخواست» (جایگزین لیست گیج‌کننده)
@@ -41,12 +46,30 @@ const NETWORK_ERROR =
 const STATUS_CLS: Record<string, string> = {
   draft: "bg-gold-100 text-gold-600",
   submitted: "bg-forest-100 text-forest-700",
+  /* گام ۱۱ — وضعیت جدید «تخصیص‌یافته به کارشناس» */
+  assigned: "bg-forest-100 text-forest-700",
   canceled: "bg-muted text-muted-foreground",
 };
 
 /* تاریخ و عدد فارسی */
 const faArea = (n: number) =>
   new Intl.NumberFormat("fa-IR", { maximumFractionDigits: 2 }).format(n);
+/* تاریخ+ساعت به وقت تهران (قرارداد بریف: yyyy/MM/dd HH:mm؛ تقویم شمسی) */
+const faDateTime = (iso: string) => {
+  try {
+    return new Intl.DateTimeFormat("fa-IR", {
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+      timeZone: "Asia/Tehran",
+    }).format(new Date(iso));
+  } catch {
+    return iso.slice(0, 16).replace("T", " ");
+  }
+};
 const faDate = (iso: string) => {
   try {
     return new Intl.DateTimeFormat("fa-IR", {
@@ -63,9 +86,12 @@ const faDate = (iso: string) => {
 type StepState = "done" | "current" | "pending";
 type Step = { title: string; desc: string; state: StepState };
 
-/* استنتاج مراحل از همان چیزی که بک‌اند فعلاً می‌دهد (statusCode) */
+/* استنتاج مراحل از همان چیزی که بک‌اند فعلاً می‌دهد (statusCode)؛
+   گام ۱۱: وضعیت «assigned» یعنی کارشناس معرفی شده — مرحلهٔ بررسی
+   تمام‌شده حساب می‌شود و هماهنگی بازدید «در جریان» می‌شود */
 function buildSteps(request: MyRequestItem): Step[] {
-  const submitted = request.statusCode === "submitted";
+  const assigned = request.statusCode === "assigned";
+  const submitted = request.statusCode === "submitted" || assigned;
   return [
     {
       title: "ثبت درخواست",
@@ -74,15 +100,21 @@ function buildSteps(request: MyRequestItem): Step[] {
         : "با موفقیت انجام شد",
       state: submitted ? "done" : "pending",
     },
-    {
-      title: "بررسی توسط کارشناس فرتاک",
-      desc: "کارشناسان اطلاعات و مشخصات زمین شما را بررسی می‌کنند",
-      state: submitted ? "current" : "pending",
-    },
+    assigned
+      ? {
+          title: "معرفی کارشناس",
+          desc: "کارشناس شما معرفی شد؛ مشخصات او در پایین همین صفحه",
+          state: "done",
+        }
+      : {
+          title: "بررسی توسط کارشناس فرتاک",
+          desc: "کارشناسان اطلاعات و مشخصات زمین شما را بررسی می‌کنند",
+          state: submitted ? "current" : "pending",
+        },
     {
       title: "هماهنگی زمان بازدید مزرعه",
       desc: "پس از تایید کارشناس، زمان بازدید در همین پنل اعلام می‌شود",
-      state: "pending",
+      state: assigned ? "current" : "pending",
     },
     {
       title: "اعلام نتیجه و تامین نهاده‌ها",
@@ -161,6 +193,9 @@ export default function RequestStatusPage({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [active, setActive] = useState<MyRequestItem | null>(null);
   const [draftExists, setDraftExists] = useState(false);
+  /* گام ۱۱ — جزئیات کامل درخواست فعال (تخصص‌ها، مکان، کارشناس)؛
+     اگر fetch آن شکست شد صفحه بدون این بخش‌ها هم درست کار می‌کند */
+  const [detail, setDetail] = useState<SupplyRequestDetail | null>(null);
   /* تغییر tick بعد از لغو، لود مجدد را forcing می‌کند */
   const [tick, setTick] = useState(0);
 
@@ -180,6 +215,19 @@ export default function RequestStatusPage({
         setActive(state.activeSubmitted);
         setDraftExists(state.openDraft !== null);
         setPhase("ready");
+        /* جزئیات کامل درخواست فعال — جدا از phase اصلی تا شکستش کل
+           صفحه را نبندد (بریف بند ۵ و ۷: null ها بدون کرش نمایش داده شوند) */
+        if (state.activeSubmitted) {
+          getSupplyRequest(state.activeSubmitted.id)
+            .then((d) => {
+              if (alive) setDetail(d);
+            })
+            .catch(() => {
+              if (alive) setDetail(null);
+            });
+        } else {
+          setDetail(null);
+        }
       } catch (err) {
         if (!alive) return;
         setLoadError(err instanceof ApiError ? err.message : NETWORK_ERROR);
@@ -200,6 +248,7 @@ export default function RequestStatusPage({
       await cancelSupplyRequest(active.id);
       setConfirming(false);
       setActive(null); // صفحه همان‌جا به حالت خالی می‌رود
+      setDetail(null); // جزئیات درخواست لغوشده هم پاک شود
       setTick((t) => t + 1);
     } catch (err) {
       /* مثلاً بک‌اند لغو در وضعیت فعلی را رد کرده — پیام فارسی خودش */
@@ -327,6 +376,111 @@ export default function RequestStatusPage({
               ))}
             </div>
           </section>
+
+          {/* ═══ گام ۱۱ — کارت کارشناس تخصیص‌یافته ═══
+              assignmentScore عمداً نمایش داده نمی‌شود (داخلی) */}
+          {detail?.assignedExpertFullName ? (
+            <section className="rounded-2xl border border-forest-200 bg-forest-50 p-4">
+              <div className="flex items-center gap-3">
+                <span className="grid size-11 shrink-0 place-items-center rounded-full bg-forest-600 text-base font-extrabold text-white">
+                  {detail.assignedExpertFullName.trim().charAt(0)}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="text-sm font-extrabold text-forest-950">
+                      {detail.assignedExpertFullName}
+                    </p>
+                    {detail.assignmentSourceCode === "manual" && (
+                      <span className="rounded-full bg-gold-100 px-2 py-0.5 text-[10px] font-extrabold text-gold-600">
+                        تخصیص دستی
+                      </span>
+                    )}
+                  </div>
+                  <p className="mt-0.5 text-[11px] text-muted-foreground">
+                    کارشناس تخصیص‌یافته
+                    {detail.assignedAtUtc
+                      ? ` — ${faDateTime(detail.assignedAtUtc)}`
+                      : ""}
+                  </p>
+                </div>
+                <UserCheck size={18} className="shrink-0 text-forest-700" />
+              </div>
+              {detail.assignmentNote && (
+                <div className="mt-3 rounded-xl border border-border bg-white px-3.5 py-3">
+                  <p className="text-[11px] font-extrabold text-forest-800">
+                    یادداشت کارشناس
+                  </p>
+                  <p className="mt-1 text-[11px] leading-5 text-muted-foreground">
+                    {detail.assignmentNote}
+                  </p>
+                </div>
+              )}
+            </section>
+          ) : active.statusCode === "assigned" ? (
+            /* وضعیت assigned ولی نام هنوز در دسترس نیست — بدون کرش */
+            <div className="flex items-start gap-3 rounded-2xl border border-forest-200 bg-forest-50 px-4 py-4">
+              <UserCheck
+                size={18}
+                className="mt-0.5 shrink-0 text-forest-700"
+              />
+              <div>
+                <p className="text-sm font-extrabold text-forest-800">
+                  کارشناس شما معرفی شد
+                </p>
+                <p className="mt-1 text-[11px] leading-5 text-forest-700/90">
+                  مشخصات کامل کارشناس به‌زودی در همین بخش نمایش داده می‌شود.
+                </p>
+              </div>
+            </div>
+          ) : null}
+
+          {/* ═══ گام ۱۱ — تخصص‌های موردنیاز ═══ */}
+          {detail?.specializations && detail.specializations.length > 0 && (
+            <section className="rounded-2xl border border-border bg-white p-4">
+              <h3 className="text-sm font-extrabold text-forest-900">
+                تخصص‌های موردنیاز
+              </h3>
+              <div className="mt-3 flex flex-wrap gap-1.5">
+                {detail.specializations.map((spec) => (
+                  <span
+                    key={String(spec.lookupId)}
+                    className="rounded-lg bg-forest-50 px-2.5 py-1.5 text-[11px] font-bold text-forest-800"
+                  >
+                    {spec.title}
+                  </span>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {/* ═══ گام ۱۱ — مکان مزرعه (نقشهٔ کوچک + مختصات) ═══ */}
+          {detail?.latitude != null && detail?.longitude != null && (
+            <section className="rounded-2xl border border-border bg-white p-4">
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-extrabold text-forest-900">
+                  مکان مزرعه
+                </h3>
+                <span
+                  dir="ltr"
+                  className="flex items-center gap-1 rounded-lg bg-muted px-2 py-1 text-[10px] font-bold text-muted-foreground"
+                >
+                  <MapPin size={11} />
+                  {detail.latitude.toFixed(6)}, {detail.longitude.toFixed(6)}
+                </span>
+              </div>
+              <div className="mt-3">
+                <FarmLocationMiniMap
+                  lat={detail.latitude}
+                  lon={detail.longitude}
+                />
+              </div>
+              {detail.landAddress && (
+                <p className="mt-2.5 text-[11px] leading-5 text-muted-foreground">
+                  نشانی ثبت‌شده: {detail.landAddress}
+                </p>
+              )}
+            </section>
+          )}
 
           {/* جعبهٔ اطلاع‌رسانی گام بعدی */}
           <div className="flex items-start gap-3 rounded-2xl bg-gold-50 px-4 py-4">

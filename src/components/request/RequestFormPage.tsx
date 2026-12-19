@@ -5,6 +5,7 @@ import {
   useState,
   type FormEvent,
   type ReactNode,
+  type RefObject,
 } from "react";
 import {
   Bug,
@@ -44,6 +45,10 @@ import {
   type SupplyRequestPayload,
   type Variety,
 } from "@/lib/supply";
+import FarmLocationPicker, {
+  FARM_LOCATION_ERROR_TEXT,
+  validateFarmLocation,
+} from "./FarmLocationPicker";
 
 /* ══════════════════════════════════════════════════════════════
    RequestFormPage — فرم درخواست نهاده (جریان تک‌درخواستی)
@@ -85,8 +90,13 @@ type FormState = {
   waterAccess: string;
   irrigation: string;
   // کارت ۴ — نیازها و نکات
-  needs: number[];
+  needs: string[];
   note: string;
+  // کارت ۵ — تخصص موردنیاز (مچ‌کردن کارشناس؛ اجباری، حداکثر ۵، بدون تکرار)
+  specializations: string[];
+  // کارت ۶ — مکان مزرعه (اختیاری) — متن خام دو ورودی؛ خالی بودن هر دو یعنی ثبت نشده
+  latitude: string;
+  longitude: string;
 };
 
 const EMPTY_FORM: FormState = {
@@ -101,6 +111,9 @@ const EMPTY_FORM: FormState = {
   irrigation: "",
   needs: [],
   note: "",
+  specializations: [],
+  latitude: "",
+  longitude: "",
 };
 
 /* دامنه‌های lookup — دقیقاً مطابق بریف بک‌اند */
@@ -111,9 +124,11 @@ const DOMAINS = {
   waterAccess: "water_access",
   irrigation: "irrigation_type",
   needs: "supply_need_type",
+  specialization: "expert_specialization", // گام ۱۱ — تخصص موردنیاز کارشناس
 } as const;
 
 const MAX_NEEDS = 8; // سقف انتخاب نیازها
+const MAX_SPECIALIZATIONS = 5; // سقف انتخاب تخصص — بریف گام ۱۱ (TooManySpecializations)
 const AUTOSAVE_DELAY_MS = 1500; // debounce ذخیرهٔ خودکار
 
 /* ─── آیکون هر نیاز بر اساس کد lookup؛ ناشناخته‌ها برگ سبز ─── */
@@ -128,6 +143,16 @@ const NEED_ICONS: Record<string, LucideIcon> = {
   storage: Warehouse, // انبارش
 };
 const NEED_FALLBACK_ICON = Leaf;
+
+/* ─── آیکون هر تخصص بر اساس کد lookup (گام ۱۱)؛ ناشناخته‌ها آیکون کارشناس ───
+   کد فقط برای انتخاب آیکون استفاده می‌شود؛ هرگز id را hardcode نمی‌کنیم */
+const SPEC_ICONS: Record<string, LucideIcon> = {
+  pest_disease_control: Bug, // آفات و بیماری‌های گیاهی
+  soil_fertilizer: FlaskConical, // خاک و تغذیه (کود)
+  irrigation: Droplets, // آبیاری
+  agronomy: Sprout, // زراعت
+};
+const SPEC_FALLBACK_ICON = Users;
 
 /* ─── «۱۲٫۵» یا "12.5" یا «۱۲.۵» → 12.5؛ نامعتبر → null ───
    ارقام فارسی/عربی و ممیز فارسی همه پشتیبانی می‌شوند */
@@ -165,20 +190,27 @@ export function nationalIdOk(raw: string): boolean {
 
 /* بدنهٔ کامل payload از وضعیت فعلی فرم — بریف تازهٔ بک‌اند: هویتی
    (نام/کد ملی/موبایل/regionId) دیگر در payload درخواست نیست؛ بک‌اند
-   این فیلدها را نمی‌پذیرد و هویت فقط از پروفایل کشاورز می‌آید */
+   این فیلدها را نمی‌پذیرد و هویت فقط از پروفایل کشاورز می‌آید.
+   گام ۱۱: id های lookup طبق قواعد مشترک بریف «رشته» فرستاده می‌شوند؛
+   specializationLookupIds حداکثر ۵ رشته و latitude/longitude یا هر دو
+   عدد (۶ رقم اعشار) یا هر دو null — مختصات نامعتبر هرگز ارسال نمی‌شود */
 function buildPayload(form: FormState): SupplyRequestPayload {
+  const location = validateFarmLocation(form.latitude, form.longitude);
   return {
     totalAreaHectares: parseFaNumber(form.totalArea) ?? 0,
     wheatAreaHectares: parseFaNumber(form.wheatArea) ?? 0,
-    landOwnershipLookupId: form.ownershipId ? Number(form.ownershipId) : null,
-    varietyId: form.varietyId ? Number(form.varietyId) : null,
+    landOwnershipLookupId: form.ownershipId || null,
+    varietyId: form.varietyId || null,
     landAddress: form.landAddress.trim() || null,
-    soilTestStatusLookupId: form.soilTest ? Number(form.soilTest) : null,
-    waterSourceLookupId: form.waterSource ? Number(form.waterSource) : null,
-    waterAccessLookupId: form.waterAccess ? Number(form.waterAccess) : null,
-    irrigationTypeLookupId: form.irrigation ? Number(form.irrigation) : null,
+    soilTestStatusLookupId: form.soilTest || null,
+    waterSourceLookupId: form.waterSource || null,
+    waterAccessLookupId: form.waterAccess || null,
+    irrigationTypeLookupId: form.irrigation || null,
     needLookupIds: form.needs,
     extraNote: form.note.trim() || null,
+    specializationLookupIds: form.specializations,
+    latitude: location.coords?.lat ?? null,
+    longitude: location.coords?.lon ?? null,
   };
 }
 
@@ -194,8 +226,12 @@ function detailToForm(d: SupplyRequestDetail): FormState {
     waterSource: d.waterSourceLookupId ? String(d.waterSourceLookupId) : "",
     waterAccess: d.waterAccessLookupId ? String(d.waterAccessLookupId) : "",
     irrigation: d.irrigationTypeLookupId ? String(d.irrigationTypeLookupId) : "",
-    needs: d.needs.map((n) => n.lookupId),
+    needs: d.needs.map((n) => String(n.lookupId)),
     note: d.extraNote ?? "",
+    /* گام ۱۱ — تخصص‌ها و مختصات از جزئیات پیش‌نویس برمی‌گردند */
+    specializations: (d.specializations ?? []).map((s) => String(s.lookupId)),
+    latitude: d.latitude != null ? String(d.latitude) : "",
+    longitude: d.longitude != null ? String(d.longitude) : "",
   };
 }
 
@@ -546,8 +582,12 @@ function ProfileEditDialog({
 /* ═══════════════════ خود صفحهٔ فرم ═══════════════════ */
 type RequestFormPageProps = {
   onBack: () => void;
-  /* بعد از ثبت موفق: App با کد رهگیری واقعیِ بک‌اند صفحهٔ موفقیت را باز می‌کند */
-  onSubmitted: (trackingCode: string) => void;
+  /* بعد از ثبت موفق: App با کد رهگیری واقعیِ بک‌اند صفحهٔ موفقیت را باز
+     می‌کند؛ گام ۱۱: assignedExpertUserId هم پاس می‌شود (null = بدون کارشناس) */
+  onSubmitted: (
+    trackingCode: string,
+    assignedExpertUserId: string | null,
+  ) => void;
   /* صفحهٔ «پیگیری درخواست» — وقتی درخواست فعال دیگری وجود دارد نشان داده می‌شود */
   onOpenTracking: () => void;
   /* اختیاری — id یک پیش‌نویس مشخص؛ بدون آن: تازه‌ترین پیش‌نویس باز ادامه
@@ -584,6 +624,8 @@ export default function RequestFormPage({
   const [waterAccesses, setWaterAccesses] = useState<LookupOption[]>([]);
   const [irrigations, setIrrigations] = useState<LookupOption[]>([]);
   const [needOptions, setNeedOptions] = useState<LookupOption[]>([]);
+  /* چیپ‌های «تخصص موردنیاز» — از lookups?domain=expert_specialization */
+  const [specOptions, setSpecOptions] = useState<LookupOption[]>([]);
   const [varieties, setVarieties] = useState<Variety[]>([]);
   const [requestId, setRequestId] = useState<string | null>(null);
   /* دیالوگ ویرایش مشخصات هویتی (کارت ۱) */
@@ -596,6 +638,13 @@ export default function RequestFormPage({
   >("none");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /* گام ۱۱ — رفتار خطاها: هایلایت بخش‌ها + قفل فقط‌خواندنی */
+  const [specHighlight, setSpecHighlight] = useState(false);
+  const [locationHighlight, setLocationHighlight] = useState(false);
+  /* AlreadySubmitted → فرم فقط‌خواندنی می‌شود (fieldset disabled) */
+  const [locked, setLocked] = useState(false);
+  const specRef = useRef<HTMLDivElement | null>(null);
+  const locationRef = useRef<HTMLDivElement | null>(null);
 
   /* رفرش‌های داخل async ها همیشه آخرین مقدار را ببینند */
   const formRef = useRef(form);
@@ -634,7 +683,7 @@ export default function RequestFormPage({
     (async () => {
       try {
         const [summaryRes, ownershipRes, soilRes, waterSourceRes,
-          waterAccessRes, irrigationRes, needsRes, varietiesRes, state] =
+          waterAccessRes, irrigationRes, needsRes, specRes, varietiesRes, state] =
           await Promise.all([
             getFarmerSummary(),
             getLookups(DOMAINS.ownership),
@@ -643,6 +692,7 @@ export default function RequestFormPage({
             getLookups(DOMAINS.waterAccess),
             getLookups(DOMAINS.irrigation),
             getLookups(DOMAINS.needs),
+            getLookups(DOMAINS.specialization),
             getWheatVarieties(),
             /* اگر با draftId مشخص آمده‌ایم، وضعیت عمومی لازم نیست؛
                در غیر این صورت وضعیت «تک‌درخواستی» کشاورز را می‌گیریم */
@@ -659,6 +709,7 @@ export default function RequestFormPage({
         setWaterAccesses(sortLookups(waterAccessRes));
         setIrrigations(sortLookups(irrigationRes));
         setNeedOptions(sortLookups(needsRes));
+        setSpecOptions(sortLookups(specRes));
         setVarieties(varietiesRes);
 
         if (draftId != null) {
@@ -670,7 +721,9 @@ export default function RequestFormPage({
             setBlockInfo({
               trackingCode: detail.trackingCode,
               statusTitle: null,
-              submitted: detail.statusCode === "submitted",
+              submitted:
+                detail.statusCode === "submitted" ||
+                detail.statusCode === "assigned",
             });
             setPhase("blocked");
             return;
@@ -695,7 +748,9 @@ export default function RequestFormPage({
             setBlockInfo({
               trackingCode: detail.trackingCode,
               statusTitle: null,
-              submitted: detail.statusCode === "submitted",
+              submitted:
+                detail.statusCode === "submitted" ||
+                detail.statusCode === "assigned",
             });
             setPhase("blocked");
             return;
@@ -729,7 +784,7 @@ export default function RequestFormPage({
 
   /* ── ذخیرهٔ خودکار با debounce: هر تغییر فرم → ۱.۵ ثانیه بعد PUT ── */
   useEffect(() => {
-    if (phase !== "ready" || !requestId) return;
+    if (phase !== "ready" || !requestId || locked) return;
     if (suppressSave.current) {
       suppressSave.current = false;
       return;
@@ -739,7 +794,7 @@ export default function RequestFormPage({
     }, AUTOSAVE_DELAY_MS);
     return () => window.clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [form, phase, requestId]);
+  }, [form, phase, requestId, locked]);
 
   /* ── تغییر یک فیلد متنی/کشویی ── */
   const updateForm = (patch: Partial<FormState>) => {
@@ -750,7 +805,7 @@ export default function RequestFormPage({
   /* ── کلیک روی نیازها: تیک زدن/برداشتن با سقف ۸ ──
      حتماً functional update — اگر دو کلیک پشت‌سرهم در یک تیک
      برسند، خواندن form از closure باعث گم‌شدن یکی از انتخاب‌ها می‌شد */
-  const toggleNeed = (id: number) => {
+  const toggleNeed = (id: string) => {
     setForm((prev) => {
       const has = prev.needs.includes(id);
       if (!has && prev.needs.length >= MAX_NEEDS) return prev; // سقف انتخاب
@@ -762,9 +817,70 @@ export default function RequestFormPage({
     setSaveState("saving"); // بلافاصله شاخص «در حال ذخیره» می‌شود
   };
 
+  /* ── کلیک روی چیپ‌های تخصص موردنیاز — سقف ۵ و بدون تکرار (گام ۱۱) ──
+     DuplicateSpecialization/TooManySpecializations با این دو شرط
+     سمت کلاینت رخ نمی‌دهد (بریف بند ۶) */
+  const toggleSpec = (id: string) => {
+    setSpecHighlight(false); // هایلایت خطای قبلی با اولین تغییر پاک می‌شود
+    setForm((prev) => {
+      const has = prev.specializations.includes(id); // تکرار ممنوع
+      if (!has && prev.specializations.length >= MAX_SPECIALIZATIONS)
+        return prev; // سقف ۵ انتخاب
+      return {
+        ...prev,
+        specializations: has
+          ? prev.specializations.filter((s) => s !== id)
+          : [...prev.specializations, id],
+      };
+    });
+    setSaveState("saving");
+  };
+
+  /* ── تغییر مختصات مزرعه از پیکر (نقشه/GPS/تایپ) ── */
+  const handleLocationChange = (patch: {
+    latitude?: string;
+    longitude?: string;
+  }) => {
+    setLocationHighlight(false);
+    updateForm(patch);
+  };
+
+  /* ── رفرش فهرست تخصص‌ها — برای خطای InvalidSpecialization:
+     ممکن است lookup ها سمت بک‌اند تغییر کرده باشند؛ فهرست تازه
+     می‌آید و انتخاب‌های نامعتبر هرس می‌شوند ── */
+  const refreshSpecializations = async () => {
+    try {
+      const list = sortLookups(await getLookups(DOMAINS.specialization));
+      setSpecOptions(list);
+      setForm((prev) => {
+        const valid = new Set(list.map((o) => String(o.id)));
+        const next = prev.specializations.filter((id) => valid.has(id));
+        return next.length === prev.specializations.length
+          ? prev
+          : { ...prev, specializations: next };
+      });
+    } catch {
+      /* رفرش ناموفق — پیام اصلی بک‌اند همان بالا نمایش داده شده */
+    }
+  };
+
+  /* ── اسکرول نرم به بخش خطاخورده ── */
+  const scrollToSection = (ref: RefObject<HTMLDivElement | null>) => {
+    ref.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+  };
+
+  /* ── اعتبارسنجی مکان مزرعه (اختیاری؛ یا هر دو پر یا هر دو خالی) ──
+     گام ۱۱: خطاهای IncompleteLocation/InvalidLatitude/InvalidLongitude
+     همین‌جا سمت کلاینت گرفتنه می‌شوند و متن فارسی زیر فیلدها می‌نشیند */
+  const locationCheck = validateFarmLocation(form.latitude, form.longitude);
+  const locationErrorText = locationCheck.errorCode
+    ? FARM_LOCATION_ERROR_TEXT[locationCheck.errorCode]
+    : null;
+
   /* ── اعتبارسنجی سمت کلاینت برای فعال‌شدن دکمهٔ ثبت ──
      پروفایل هویتی هم باید کامل باشد (نام + کد ملی) — چون هویت دیگر
-     در payload درخواست نیست و فقط از پروفایل می‌آید */
+     در payload درخواست نیست و فقط از پروفایل می‌آید.
+     گام ۱۱: حداقل یک تخصص موردنیاز الزامی است (EmptySpecializations) */
   const total = parseFaNumber(form.totalArea);
   const wheat = parseFaNumber(form.wheatArea);
   const identityValid = Boolean(
@@ -783,18 +899,24 @@ export default function RequestFormPage({
       form.waterAccess !== "" &&
       form.irrigation !== "" &&
       form.needs.length >= 1 &&
+      form.specializations.length >= 1 &&
+      form.specializations.length <= MAX_SPECIALIZATIONS &&
+      locationCheck.errorCode === null &&
       identityValid,
-    [total, wheat, form, identityValid],
+    [total, wheat, form, identityValid, locationCheck],
   );
 
-  /* ── ثبت نهایی: دو مسیر (با پیش‌نویس / بدون پیش‌نویس) ── */
+  /* ── ثبت نهایی: دو مسیر (با پیش‌نویس / بدون پیش‌نویس) ──
+     گام ۱۱: پاسخ هر دو مسیر assignedExpertUserId دارد (null یعنی هنوز
+     کارشناسی تخصیص نیافته) — به صفحهٔ موفقیت پاس داده می‌شود */
   const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (!canSubmit || submitting) return;
+    if (!canSubmit || submitting || locked) return;
     setSubmitting(true);
     setError(null);
     try {
       let code: string;
+      let assignedExpertUserId: string | null = null;
       if (requestIdRef.current) {
         /* آخرین وضعیت فرم حتماً ذخیره شود، بعد ثبت نهایی پیش‌نویس */
         await saveDraft(
@@ -803,6 +925,7 @@ export default function RequestFormPage({
         );
         const result = await submitExisting(requestIdRef.current);
         code = result.trackingCode;
+        assignedExpertUserId = result.assignedExpertUserId ?? null;
       } else {
         /* بدون id: ثبت و submit همه‌چیز در یک call */
         const result = await createSupplyRequest(
@@ -810,11 +933,40 @@ export default function RequestFormPage({
           buildPayload(formRef.current),
         );
         code = result.trackingCode;
+        assignedExpertUserId = result.assignedExpertUserId ?? null;
       }
-      onSubmitted(code); // رفتن به صفحهٔ «ثبت موفق» با کد رهگیری واقعی
+      /* رفتن به صفحهٔ «ثبت موفق» با کد رهگیری واقعی + نتیجهٔ مچ‌کردن */
+      onSubmitted(code, assignedExpertUserId);
     } catch (err) {
       if (err instanceof ApiError) {
         setError(err.message); // message فارسی بک‌اند — مستقیم نمایش
+        /* ── گام ۱۱ بند ۶ — سوییچ روی code برای رفتار UI ── */
+        switch (err.code) {
+          case "SupplyRequest.EmptySpecializations":
+          case "SupplyRequest.TooManySpecializations":
+          case "SupplyRequest.DuplicateSpecialization":
+            setSpecHighlight(true);
+            scrollToSection(specRef);
+            break;
+          case "SupplyRequest.InvalidSpecialization":
+            /* فهرست lookup ها ممکن است سمت بک‌اند عوض شده باشد — رفرش */
+            void refreshSpecializations();
+            setSpecHighlight(true);
+            scrollToSection(specRef);
+            break;
+          case "SupplyRequest.IncompleteLocation":
+          case "SupplyRequest.InvalidLatitude":
+          case "SupplyRequest.InvalidLongitude":
+            setLocationHighlight(true);
+            scrollToSection(locationRef);
+            break;
+          case "SupplyRequest.AlreadySubmitted":
+            setLocked(true); // فرم فقط‌خواندنی می‌شود
+            break;
+          default:
+            /* IncompleteForm / EmptyNeeds → منطق قبلی؛ پیام فارسی بالا نمایش داده شد */
+            break;
+        }
       } else {
         setError(
           "ارتباط با سرور برقرار نشد؛ لطفاً اتصال اینترنت را بررسی کنید.",
@@ -1009,6 +1161,12 @@ export default function RequestFormPage({
           </button>
         </FormSection>
 
+        {/* گام ۱۱ — AlreadySubmitted: همهٔ کارت‌های دادهٔ درخواست داخل یک
+            fieldset غیرفعال می‌شوند تا فرم فقط‌خواندنی شود؛ کارت ۱ (هویتی)
+            بیرون fieldset است چون ویرایشش مستقل از درخواست است.
+            display:contents یعنی fieldset در چیدمان فلکس دیده نمی‌شود */}
+        <fieldset disabled={locked} className="contents">
+
         {/* کارت ۲ — زمین و کشت */}
         <FormSection
           num="۲"
@@ -1110,17 +1268,18 @@ export default function RequestFormPage({
           desc={`امکان انتخاب چند مورد وجود دارد (حداکثر ${MAX_NEEDS} مورد)`}
         >
           {needOptions.map((option) => {
-            const selected = form.needs.includes(option.id);
+            const id = String(option.id); // id lookup به‌صورت رشتهٔ استاندارد
+            const selected = form.needs.includes(id);
             const disabled = form.needs.length >= MAX_NEEDS;
             const Icon = NEED_ICONS[option.code] ?? NEED_FALLBACK_ICON;
             return (
               <ItemRow
-                key={option.id}
+                key={id}
                 icon={Icon}
                 title={option.title}
                 selected={selected}
                 disabled={disabled}
-                onClick={() => toggleNeed(option.id)}
+                onClick={() => toggleNeed(id)}
               />
             );
           })}
@@ -1142,6 +1301,119 @@ export default function RequestFormPage({
             />
           </div>
         </FormSection>
+
+        {/* کارت ۵ — تخصص موردنیاز (گام ۱۱؛ اجباری برای ثبت نهایی)
+            هایلایت طلایی دور کارت با خطاهای Empty/InvalidSpecialization */}
+        <div
+          ref={specRef}
+          className={
+            specHighlight ? "rounded-2xl ring-2 ring-gold-400 ring-offset-2" : undefined
+          }
+        >
+        <FormSection
+          num="۵"
+          title="تخصص موردنیاز"
+          desc="برای معرفی کارشناس مناسب، تخصص‌های موردنیاز را انتخاب کنید"
+        >
+          <p className="text-[11px] leading-5 text-muted-foreground">
+            حداقل یک تخصص الزامی است؛ حداکثر {MAX_SPECIALIZATIONS} مورد از
+            فهرست زیر (بدون تکرار)
+          </p>
+          {specOptions.length === 0 ? (
+            <p className="text-[11px] text-muted-foreground">
+              فهرست تخصص‌ها هنوز بارگذاری نشده است؛ چند لحظه صبر کنید یا صفحه
+              را دوباره باز کنید.
+            </p>
+          ) : (
+            <div className="flex flex-wrap gap-2">
+              {specOptions.map((option) => {
+                const id = String(option.id);
+                const selected = form.specializations.includes(id);
+                const atCap =
+                  form.specializations.length >= MAX_SPECIALIZATIONS;
+                const Icon = SPEC_ICONS[option.code] ?? SPEC_FALLBACK_ICON;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => toggleSpec(id)}
+                    disabled={(atCap && !selected) || locked}
+                    className={
+                      "flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-bold transition-colors " +
+                      (selected
+                        ? "border-forest-500 bg-forest-50 text-forest-800"
+                        : atCap
+                          ? "cursor-not-allowed border-border bg-white text-foreground/35"
+                          : "border-border bg-white text-foreground/75 hover:bg-muted/60")
+                    }
+                  >
+                    <Icon
+                      size={14}
+                      strokeWidth={2.2}
+                      className={
+                        selected
+                          ? "text-forest-700"
+                          : "text-muted-foreground"
+                      }
+                    />
+                    {option.title}
+                    {selected && (
+                      <Check
+                        size={14}
+                        strokeWidth={2.6}
+                        className="text-forest-700"
+                      />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          <p
+            className="text-[11px] font-bold text-forest-700"
+            aria-live="polite"
+          >
+            {form.specializations.length > 0
+              ? `انتخاب‌شده: ${form.specializations.length} از ${MAX_SPECIALIZATIONS}`
+              : "هنوز تخصصی انتخاب نشده است"}
+          </p>
+          {specHighlight && (
+            <p className="text-[11px] font-bold leading-5 text-red-600">
+              انتخاب تخصص موردنیاز الزامی است؛ لطفاً حداقل یک تخصص انتخاب
+              کنید.
+            </p>
+          )}
+        </FormSection>
+        </div>
+
+        {/* کارت ۶ — مکان مزرعه (گام ۱۱؛ اختیاری اما مچ‌کردن را بهتر می‌کند) */}
+        <div
+          ref={locationRef}
+          className={
+            locationHighlight
+              ? "rounded-2xl ring-2 ring-gold-400 ring-offset-2"
+              : undefined
+          }
+        >
+        <FormSection
+          num="۶"
+          title="مکان مزرعه"
+          desc="اختیاری — اما پرکردن آن معرفی کارشناسِ نزدیک‌تر را بهتر می‌کند"
+        >
+          <FarmLocationPicker
+            latRaw={form.latitude}
+            lonRaw={form.longitude}
+            disabled={locked}
+            onChange={handleLocationChange}
+          />
+          {locationErrorText && (
+            <p className="text-[11px] font-bold leading-5 text-red-600">
+              {locationErrorText}
+            </p>
+          )}
+        </FormSection>
+        </div>
+        </fieldset>
 
         {/* ─── شاخص ذخیرهٔ پیش‌نویس ─── */}
         <div
@@ -1168,6 +1440,28 @@ export default function RequestFormPage({
           )}
         </div>
 
+        {/* ─── AlreadySubmitted — فرم فقط‌خواندنی شد (گام ۱۱ بند ۶) ─── */}
+        {locked && (
+          <div className="flex items-start gap-2 rounded-2xl border border-gold-400 bg-gold-50 px-4 py-3">
+            <TriangleAlert
+              size={15}
+              className="mt-0.5 shrink-0 text-gold-600"
+            />
+            <div className="flex-1">
+              <p className="text-xs font-bold leading-5 text-gold-600">
+                این درخواست پیش‌تر ثبت شده است و فقط‌خواندنی است.
+              </p>
+              <button
+                type="button"
+                onClick={onOpenTracking}
+                className="mt-2 flex h-9 items-center rounded-xl bg-forest-800 px-4 text-[11px] font-extrabold text-white transition-colors hover:bg-forest-900"
+              >
+                مشاهدهٔ وضعیت درخواست
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* ─── بنر خطا (400/403/شبکه) — پیام فارسی بک‌اند ─── */}
         {error && (
           <div className="flex items-start gap-2 rounded-2xl border border-red-200 bg-red-50 px-4 py-3">
@@ -1182,10 +1476,10 @@ export default function RequestFormPage({
         <div className="grid grid-cols-2 gap-3">
           <button
             type="submit"
-            disabled={!canSubmit || submitting}
+            disabled={!canSubmit || submitting || locked}
             className={
               "flex h-12 items-center justify-center gap-2 rounded-2xl text-[13px] font-extrabold text-white transition-transform duration-150 active:scale-[0.98] " +
-              (canSubmit && !submitting
+              (canSubmit && !submitting && !locked
                 ? "bg-forest-800 hover:bg-forest-900"
                 : "cursor-not-allowed bg-forest-800/40")
             }
@@ -1200,7 +1494,8 @@ export default function RequestFormPage({
           <button
             type="button"
             onClick={() => void doSaveDraft(true)}
-            className="h-12 rounded-2xl border border-border bg-white text-[13px] font-extrabold text-forest-900 transition-colors hover:bg-muted"
+            disabled={locked}
+            className="h-12 rounded-2xl border border-border bg-white text-[13px] font-extrabold text-forest-900 transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60"
           >
             ذخیره در پیش‌نویس
           </button>

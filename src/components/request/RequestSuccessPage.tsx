@@ -1,4 +1,11 @@
-import { Check, ChevronRight, FileText, TriangleAlert } from "lucide-react";
+import {
+  Check,
+  ChevronRight,
+  Clock,
+  FileText,
+  TriangleAlert,
+  UserCheck,
+} from "lucide-react";
 import { requestSuccessText, successSteps } from "@/data/mock";
 
 /* ══════════════════════════════════════════════════════════════
@@ -27,15 +34,22 @@ import { requestSuccessText, successSteps } from "@/data/mock";
 type RequestSuccessPageProps = {
   /* کد رهگیری واقعی از پاسخ بک‌اند (SR-...) که بعد از ثبت موفق پر می‌شود */
   trackingCode: string;
+  /* گام ۱۱ — نتیجهٔ مچ‌کردن خودکار کارشناس: null یعنی فعلاً کارشناسی
+     تخصیص نیافته و ادمین دستی اقدام می‌کند؛ متن کارت وضعیت بر همین اساس عوض می‌شود */
+  assignedExpertUserId: string | null;
   onBack: () => void; // بنر و دکمهٔ سفید پایین: «بازگشت به خانه»
   onNext: () => void; // دکمهٔ سبز: رفتن به صفحهٔ «پیگیری درخواست»
 };
 
 export default function RequestSuccessPage({
   trackingCode,
+  assignedExpertUserId,
   onBack,
   onNext,
 }: RequestSuccessPageProps) {
+  /* کارت وضعیت پس از ثبت — بریف بند ۴:
+     کارشناس معرفی شد ↔ در حال بررسی برای معرفی کارشناس */
+  const assigned = Boolean(assignedExpertUserId);
   return (
     <main className="flex-1 overflow-y-auto">
       {/* ─── ۱) بنر کرم بالای صفحه — همان الگوی فرم درخواست ─── */}
@@ -104,6 +118,39 @@ export default function RequestSuccessPage({
             <FileText size={20} />
           </div>
         </div>
+
+        {/* ─── ۳-۱) کارت وضعیت تخصیص کارشناس (گام ۱۱ بند ۴) ───
+            کارشناس معرفی‌شده: کارت سبز؛ بدون کارشناس: کارت کرمِ در حال بررسی */}
+        {assigned ? (
+          <div className="flex items-start gap-3 rounded-2xl border border-forest-200 bg-forest-50 px-4 py-4">
+            <UserCheck
+              size={20}
+              className="mt-0.5 shrink-0 text-forest-700"
+            />
+            <div>
+              <p className="text-sm font-extrabold text-forest-800">
+                کارشناس شما معرفی شد
+              </p>
+              <p className="mt-1 text-[11px] leading-5 text-forest-700/90">
+                نام کارشناس و تاریخ تخصیص را می‌توانید در صفحهٔ «پیگیری
+                درخواست» ببینید.
+              </p>
+            </div>
+          </div>
+        ) : (
+          <div className="flex items-start gap-3 rounded-2xl bg-gold-50 px-4 py-4">
+            <Clock size={20} className="mt-0.5 shrink-0 text-gold-600" />
+            <div>
+              <p className="text-sm font-extrabold text-gold-600">
+                درخواست شما ثبت شد؛ در حال بررسی برای معرفی کارشناس
+              </p>
+              <p className="mt-1 text-[11px] leading-5 text-gold-600/90">
+                به‌محض معرفی کارشناس، مشخصات او در صفحهٔ «پیگیری درخواست»
+                نمایش داده می‌شود.
+              </p>
+            </div>
+          </div>
+        )}
 
         {/* ─── ۴) تایم‌لاین مراحل بعدی ─── */}
         <section className="rounded-2xl border border-border bg-white p-4">

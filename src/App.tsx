@@ -43,6 +43,10 @@ export default function App() {
      مقدار اولیه همان mock است تا صفحهٔ موفقیت هرگز خالی نباشد */
   const [trackingCode, setTrackingCode] = useState<string>(mockTrackingCode);
 
+  /* گام ۱۱ — نتیجهٔ مچ‌کردن خودکار کارشناس؛ بعد از ثبت موفق پر می‌شود.
+     null یعنی فعلاً کارشناسی تخصیص نیافته (ادمین دستی اقدام می‌کند) */
+  const [assignedExpertId, setAssignedExpertId] = useState<string | null>(null);
+
   /* اگر روی «ادامهٔ یک پیش‌نویس مشخص» کلیک شده باشد، id همان پیش‌نویس
      اینجا می‌نشیند تا فرم دقیقاً همان را باز کند.
      (id اسنووفلِیک بک‌اند رشته است تا رقم‌های آخر گرد نشوند) */
@@ -70,9 +74,10 @@ export default function App() {
     setPage("home");
   };
 
-  /* بعد از ثبت موفق فرم: صفحهٔ «ثبت موفق» با کد رهگیری واقعی */
-  const openRequestSuccess = (code: string) => {
+  /* بعد از ثبت موفق فرم: صفحهٔ «ثبت موفق» با کد رهگیری واقعی + وضعیت کارشناس */
+  const openRequestSuccess = (code: string, assignedExpertUserId: string | null) => {
     setTrackingCode(code);
+    setAssignedExpertId(assignedExpertUserId);
     setMenuOpen(false);
     setPage("request-success");
   };
@@ -122,6 +127,7 @@ export default function App() {
             و دکمهٔ سفید به خانه */
         <RequestSuccessPage
           trackingCode={trackingCode}
+          assignedExpertUserId={assignedExpertId}
           onBack={openHome}
           onNext={openRequestStatus}
         />

@@ -151,7 +151,10 @@ export default function HomePage({ onOpenForm, onOpenTracking }: HomePageProps) 
     },
     {
       label: "انتخاب نهاده های مورد نیاز",
-      done: state.all.some((r) => r.statusCode === "submitted"),
+      /* گام ۱۱ — وضعیت «assigned» هم یعنی درخواست ثبت‌شدهٔ فعال */
+      done: state.all.some(
+        (r) => r.statusCode === "submitted" || r.statusCode === "assigned",
+      ),
     },
   ];
 

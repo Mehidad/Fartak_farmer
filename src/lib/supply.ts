@@ -15,9 +15,20 @@
 
    قواعد مدیریت خطا (طبق جدول بریف):
      400 → بدنه { code, message, details } — message فارسی است، مستقیم نمایش داده می‌شود
+           و code (مثل SupplyRequest.EmptySpecializations) برای رفتار UI نگه داشته می‌شود
      401 → خود authFetch یک بار refresh و retry می‌کند؛ اگر باز 401 آمد پیام مناسب
      403 → نقش Farmer نیست → «دسترسی فقط برای کشاورز»
      500 → گاهی خطای FluentValidation با 500 برمی‌گردد → اگر message فارسی بود همان، وگرنه پیام عمومی
+
+   گام ۱۱ — مچ‌کردن خودکار کارشناس (بریف تازهٔ بک‌اند، شاخهٔ feature/supply-requests):
+     - GET /api/lookups?domain=expert_specialization → چیپ‌های «تخصص موردنیاز»
+     - POST /supply-requests و PUT /{id}/draft → فیلدهای جدید specializationLookupIds
+       (رشته؛ حداکثر ۵) و latitude/longitude (اختیاری؛ یا هر دو پر یا هر دو خالی)
+     - پاسخ ثبت → assignedExpertUserId (null یعنی فعلاً کارشناسی تخصیص نیافته)
+     - جزئیات → specializations + مختصات + assignedExpertFullName/assignedAtUtc/
+       assignmentSourceCode/manual + assignmentNote ؛ وضعیت جدید «assigned»
+     - همهٔ id ها رشته هستند؛ lookupId در پاسخ هم ممکن است عدد کوچک یا رشته بیاید —
+       همیشه با String() نرمال می‌شود
    ══════════════════════════════════════════════════════════════ */
 
 import { authFetch } from "./api";
@@ -49,15 +60,25 @@ export type FarmerSummary = {
 export type SupplyRequestPayload = {
   totalAreaHectares: number;
   wheatAreaHectares: number;
-  landOwnershipLookupId: number | null;
-  varietyId: number | null; // «هنوز انتخاب نکردم» = null
+  /* قواعد مشترک بریف: id ها در بدنهٔ درخواست هم «رشته» فرستاده می‌شوند
+     (عدد هم پذیرفته می‌شود ولی رشته استاندارد است) */
+  landOwnershipLookupId: string | null;
+  varietyId: string | null; // «هنوز انتخاب نکردم» = null
   landAddress: string | null;
-  soilTestStatusLookupId: number | null;
-  waterSourceLookupId: number | null;
-  waterAccessLookupId: number | null;
-  irrigationTypeLookupId: number | null;
-  needLookupIds: number[];
+  soilTestStatusLookupId: string | null;
+  waterSourceLookupId: string | null;
+  waterAccessLookupId: string | null;
+  irrigationTypeLookupId: string | null;
+  needLookupIds: string[];
   extraNote: string | null;
+  /* گام ۱۱ — مچ‌کردن کارشناس: id های lookup به‌صورت «رشته» (طبق بریف؛
+     حتی وقتی پاسخ lookups عددی آمد فرمت استاندارد ما رشته است)؛
+     حداکثر ۵ و بدون تکرار — اعتبارسنجی سمت کلاینت هم داریم */
+  specializationLookupIds: string[];
+  /* مکان مزرعه — اختیاری؛ یا هر دو پر یا هر دو null (IncompleteLocation)؛
+     decimal با ۶ رقم اعشار (سمت فرانت round می‌کنیم) */
+  latitude: number | null;
+  longitude: number | null;
 };
 
 export type SupplyRequestCreated = {
@@ -66,15 +87,28 @@ export type SupplyRequestCreated = {
   id: string;
   trackingCode: string;
   isDraft?: boolean;
+  /* گام ۱۱: نتیجهٔ مچ‌کردن خودکار؛ تهی = فعلاً کارشناسی تخصیص نیافته
+     (در ساخت پیش‌نویس هم ممکن است نیاید — اختیاری تایپ شده) */
+  assignedExpertUserId?: string | null;
 };
 
 export type SubmitResult = {
   id: string;
   trackingCode: string;
   submittedAtUtc: string | null;
+  assignedExpertUserId: string | null;
 };
 
-export type RequestStatus = "draft" | "submitted" | "canceled";
+/* «assigned» = تخصیص‌یافته به کارشناس (وضعیت جدید بریف گام ۱۱) */
+export type RequestStatus = "draft" | "submitted" | "assigned" | "canceled";
+
+/* وضعیت‌هایی که یعنی «درخواست ثبت‌شدهٔ فعال در جریان است» */
+export const ACTIVE_SUBMITTED_CODES: readonly RequestStatus[] = [
+  "submitted",
+  "assigned",
+];
+export const isActiveSubmitted = (code: RequestStatus): boolean =>
+  ACTIVE_SUBMITTED_CODES.includes(code);
 
 export type MyRequestItem = {
   id: string;
@@ -122,15 +156,35 @@ export type SupplyRequestDetail = {
   irrigationTypeTitle: string | null;
   needs: { lookupId: number; code: string; title: string }[];
   extraNote: string | null;
+  /* ─── گام ۱۱ — مچ‌کردن کارشناس (همهٔ null ها بدون کرش هندل می‌شوند) ─── */
+  /* چیپ‌های «تخصص موردنیاز» — lookupId ممکن است رشته یا عدد بیاید */
+  specializations: { lookupId: number | string; code: string; title: string }[] | null;
+  latitude: number | null;
+  longitude: number | null;
+  /* کارت کارشناس تخصیص‌یافته — تهی یعنی هنوز تخصیص نیافته */
+  assignedExpertUserId: string | null;
+  assignedExpertFullName: string | null;
+  assignedAtUtc: string | null;
+  /* "auto" یا "manual" — manual یعنی ادمین دستی تخصیص داده */
+  assignmentSourceCode: string | null;
+  assignmentSourceTitle: string | null;
+  /* یادداشت ادمین در تخصیص دستی — برای کشاورز نمایش داده می‌شود */
+  assignmentNote: string | null;
+  /* امتیاز مچ ۰ تا ۱۰۰ — داخلی؛ عمداً به کشاورز نشان داده نمی‌شود */
+  assignmentScore: number | null;
 };
 
 /* ─────────── خطای API با پیام فارسی آماده برای نمایش ─────────── */
 
 export class ApiError extends Error {
   status: number;
-  constructor(status: number, message: string) {
+  /* کد بیزینسی بدنهٔ 400 (مثل SupplyRequest.EmptySpecializations) —
+     برای سوییچ رفتار UI استفاده می‌شود؛ پیام فارسی خود Error.message است */
+  code: string | null;
+  constructor(status: number, message: string, code?: string | null) {
     super(message);
     this.status = status;
+    this.code = code ?? null;
   }
 }
 
@@ -146,10 +200,12 @@ async function readError(res: Response): Promise<never> {
     throw new ApiError(403, "دسترسی فقط برای کشاورز");
 
   /* 400 خطای بیزینسی است و 500 ممکن است خطای FluentValidation باشد؛
-     هر دو: اگر message فارسی در بدنه بود همان را نشان بده */
+     هر دو: اگر message فارسی در بدنه بود همان را نشان بده؛ code هم
+     برای سوییچ رفتار UI (هایلایت/اسکرول/رفرش) نگه داشته می‌شود */
   throw new ApiError(
     res.status,
     body?.message || "ثبت درخواست انجام نشد؛ لطفاً دوباره تلاش کنید.",
+    body?.code ?? null,
   );
 }
 
@@ -166,7 +222,11 @@ async function readError(res: Response): Promise<never> {
    حفظ شوند. اگر بک‌اند بعداً long را string سریال کند، این regex
    دیگر چیزی عوض نمی‌کند و همه‌چیز همچنان درست می‌ماند. */
 function parseApiJson<T>(text: string): T {
-  const safe = text.replace(/("id"\s*:\s*)(\d{16,})/g, '$1"$2"');
+  /* هر کلیدی که به «Id» ختم می‌شود (lookupId، assignedExpertUserId، …)
+     و مقدار عددی ۱۶ رقم به بالا دارد → رشته می‌شود؛ کلید «id» هم مثل قبل */
+  const safe = text
+    .replace(/("id"\s*:\s*)(\d{16,})/g, '$1"$2"')
+    .replace(/("[A-Za-z]+Id"\s*:\s*)(\d{16,})/g, '$1"$2"');
   return JSON.parse(safe) as T;
 }
 
@@ -324,8 +384,9 @@ export async function getFarmerRequestState(): Promise<FarmerRequestState> {
     compareRequestIds(b.id, a.id),
   ); // نزولی: تازه‌ترین اول
   return {
+    /* «assigned» هم یعنی درخواست فعال در جریان است (تخصیص‌یافته به کارشناس) */
     activeSubmitted:
-      sorted.find((item) => item.statusCode === "submitted") ?? null,
+      sorted.find((item) => isActiveSubmitted(item.statusCode)) ?? null,
     openDraft: sorted.find((item) => item.statusCode === "draft") ?? null,
     all: sorted,
   };
