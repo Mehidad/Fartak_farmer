@@ -29,6 +29,18 @@
        assignmentSourceCode/manual + assignmentNote ؛ وضعیت جدید «assigned»
      - همهٔ id ها رشته هستند؛ lookupId در پاسخ هم ممکن است عدد کوچک یا رشته بیاید —
        همیشه با String() نرمال می‌شود
+  گام ۱۲ — قرارداد POST عوض شد (بریف تازهٔ بک‌اند؛ ریشهٔ باگ «هیچ
+    کارشناسی یافت نمیشه»):
+    - isDraft باید «صریح» در بدنه باشد: true پیش‌نویس، false ثبت نهایی
+    - specializationLookupIds «عدد» است (نمونهٔ رسمی: [11005, 11001]) —
+      ارسال رشته باعث می‌شد مچ‌کردن هیچ کارشناسی پیدا نکند
+    - lookupId های تکی هم عدد هستند (نمونه: landOwnershipLookupId: 9101)
+    - needLookupIds همچنان رشته (نمونه: ["9602", "9603"]) و اختیاری —
+      جایگزین تخصص نیست
+    - نگاشت معنایی نیاز ← تخصص: بذر→11005، کود→11002،
+      سم و آفت‌کش→11001 یا 11009، سوخت→11006 (در فرم پیاده شده)
+    - ارور خام API ({code, message}) عیناً نمایش داده می‌شود؛ متن نساز
+
    ══════════════════════════════════════════════════════════════ */
 
 import { authFetch } from "./api";
@@ -56,25 +68,27 @@ export type FarmerSummary = {
 
 /* بدنهٔ ثبت/ویرایش — بریف تازهٔ بک‌اند: فیلدهای هویتی (نام، کد ملی،
    موبایل، regionId) دیگر در payload درخواست پذیرفته نمی‌شوند؛ هویت
-   فقط از پروفایل کشاورز می‌آید (GET me/summary، PUT me/profile) */
+   فقط از پروفایل کشاورز می‌آید (GET me/summary، PUT me/profile)
+
+   گام ۱۲ — عین «نمونهٔ payload درست» بک‌اند:
+     lookupId های تکی و specializationLookupIds «عدد» هستند؛
+     needLookupIds رشته می‌ماند؛ isDraft صریح در بدنهٔ POST/PUT */
 export type SupplyRequestPayload = {
   totalAreaHectares: number;
   wheatAreaHectares: number;
-  /* قواعد مشترک بریف: id ها در بدنهٔ درخواست هم «رشته» فرستاده می‌شوند
-     (عدد هم پذیرفته می‌شود ولی رشته استاندارد است) */
-  landOwnershipLookupId: string | null;
-  varietyId: string | null; // «هنوز انتخاب نکردم» = null
+  landOwnershipLookupId: number | null;
+  varietyId: number | null; // «هنوز انتخاب نکردم» = null
   landAddress: string | null;
-  soilTestStatusLookupId: string | null;
-  waterSourceLookupId: string | null;
-  waterAccessLookupId: string | null;
-  irrigationTypeLookupId: string | null;
+  soilTestStatusLookupId: number | null;
+  waterSourceLookupId: number | null;
+  waterAccessLookupId: number | null;
+  irrigationTypeLookupId: number | null;
+  /* هنوز رشته — عین نمونهٔ رسمی بک‌اند: ["9602", "9603"] */
   needLookupIds: string[];
   extraNote: string | null;
-  /* گام ۱۱ — مچ‌کردن کارشناس: id های lookup به‌صورت «رشته» (طبق بریف؛
-     حتی وقتی پاسخ lookups عددی آمد فرمت استاندارد ما رشته است)؛
-     حداکثر ۵ و بدون تکرار — اعتبارسنجی سمت کلاینت هم داریم */
-  specializationLookupIds: string[];
+  /* گام ۱۲ — «عدد» (عین نمونهٔ رسمی: [11005, 11001])؛ ارسال رشته
+     علت باگ «هیچ کارشناسی یافت نمیشه» بود؛ حداکثر ۵ و بدون تکرار */
+  specializationLookupIds: number[];
   /* مکان مزرعه — اختیاری؛ یا هر دو پر یا هر دو null (IncompleteLocation)؛
      decimal با ۶ رقم اعشار (سمت فرانت round می‌کنیم) */
   latitude: number | null;
@@ -188,25 +202,21 @@ export class ApiError extends Error {
   }
 }
 
-/* تبدیل پاسخ‌های خطا به پیام فارسی قابل نمایش به کاربر */
+/* تبدیل پاسخ‌های خطا به پیام قابل نمایش — گام ۱۲: «ارور خام API
+   ({code, message}) را عیناً نشان بده؛ خودت متن ارور نساز».
+   پس اگر بدنه message داشت همان عیناً (هر status ای)؛ اگر نداشت فقط
+   وضعیت HTTP و کد خام — هیچ جمله‌ای ساخته نمی‌شود. code برای
+   سوییچ رفتار UI (هایلایت/اسکرول/رفرش) نگه داشته می‌شود */
 async function readError(res: Response): Promise<never> {
   const body = (await res.json().catch(() => null)) as
     | { code?: string; message?: string; details?: unknown }
     | null;
 
-  if (res.status === 401)
-    throw new ApiError(401, "نشست شما منقضی شده است؛ لطفاً دوباره وارد شوید.");
-  if (res.status === 403)
-    throw new ApiError(403, "دسترسی فقط برای کشاورز");
+  const rawMessage =
+    body?.message ||
+    (body?.code ? `${body.code} — HTTP ${res.status}` : `HTTP ${res.status}`);
 
-  /* 400 خطای بیزینسی است و 500 ممکن است خطای FluentValidation باشد؛
-     هر دو: اگر message فارسی در بدنه بود همان را نشان بده؛ code هم
-     برای سوییچ رفتار UI (هایلایت/اسکرول/رفرش) نگه داشته می‌شود */
-  throw new ApiError(
-    res.status,
-    body?.message || "ثبت درخواست انجام نشد؛ لطفاً دوباره تلاش کنید.",
-    body?.code ?? null,
-  );
+  throw new ApiError(res.status, rawMessage, body?.code ?? null);
 }
 
 /* ──────── گارد اسنووفلِیک — مهم‌ترین نکتهٔ این فایل ────────
@@ -308,19 +318,19 @@ export async function createSupplyRequest(
   );
 }
 
-/* ۲) ذخیرهٔ خودکار/دستی پیش‌نویس — همیشه بدنهٔ کامل فعلی فرم */
+/* ۲) ذخیرهٔ خودکار/دستی پیش‌نویس — همیشه بدنهٔ کامل فعلی فرم
+   گام ۱۲: isDraft صریح — «true برای پیش‌نویس، false برای ثبت نهایی» */
 export async function saveDraft(
   id: string,
   payload: SupplyRequestPayload,
 ): Promise<void> {
   const res = await authFetch(`/supply-requests/${id}/draft`, {
     method: "PUT",
-    body: JSON.stringify(payload),
+    body: JSON.stringify({ isDraft: true, ...payload }),
   });
   if (!res.ok) await readError(res);
   /* پاسخ { message: "پیش‌نویس ذخیره شد" } است؛ نیازی به آن نیست */
 }
-
 /* ۳) ثبت نهایی پیش‌نویسِ موجود */
 export async function submitExisting(
   id: string,

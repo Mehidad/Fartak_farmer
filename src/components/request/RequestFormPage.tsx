@@ -71,6 +71,11 @@ import FarmLocationPicker, {
       با id → PUT draft + POST submit، بدون id → POST یک‌جا
    ۵) بعد از موفقیت، App با trackingCode واقعی صفحهٔ موفقیت را باز
       می‌کند
+   ۶) گام ۱۲ — قرارداد تازهٔ بک‌اند: isDraft صریح (true پیش‌نویس /
+      false ثبت نهایی)، specializationLookupIds و lookupId های تکی
+      «عدد»، نگاشت خودکار نیاز←تخصص (بذر/کود/سم/سوخت) و نمایش عین
+      پیام خام خطای API
+
    ══════════════════════════════════════════════════════════════ */
 
 /* همهٔ فیلدهای قابل ویرایش فرم؛ id های کامبو به‌صورت رشتهٔ «"" | "9101"»
@@ -188,32 +193,112 @@ export function nationalIdOk(raw: string): boolean {
   return rem < 2 ? Number(v[9]) === rem : Number(v[9]) === 11 - rem;
 }
 
-/* بدنهٔ کامل payload از وضعیت فعلی فرم — بریف تازهٔ بک‌اند: هویتی
-   (نام/کد ملی/موبایل/regionId) دیگر در payload درخواست نیست؛ بک‌اند
-   این فیلدها را نمی‌پذیرد و هویت فقط از پروفایل کشاورز می‌آید.
-   گام ۱۱: id های lookup طبق قواعد مشترک بریف «رشته» فرستاده می‌شوند؛
-   specializationLookupIds حداکثر ۵ رشته و latitude/longitude یا هر دو
-   عدد (۶ رقم اعشار) یا هر دو null — مختصات نامعتبر هرگز ارسال نمی‌شود */
+/* ─── گام ۱۲ — نگاشت رسمی نیاز ← تخصص (بریف تازهٔ بک‌اند) ───
+   «بذر» → 11005 (بذر و رقم)؛ «کود» → 11002؛ «سم و آفت‌کش» → 11001 یا
+   11009؛ «سوخت» → 11006. انتخاب باید با نیاز واقعی کشاورز هم‌معنا
+   باشد. id ها فقط وقتی استفاده می‌شوند که واقعاً در فهرست lookups
+   حاضر باشند؛ در غیر این صورت تطبیق عنوانی انجام می‌شود */
+const NEED_CODE_TO_SPEC_IDS: Record<string, number[]> = {
+  seed: [11005],
+  fertilizer: [11002],
+  pesticide: [11001, 11009],
+  fuel: [11006],
+};
+
+/* تطبیق عنوانی پشتیبان — وقتی کد نیاز ناشناخته است یا هیچ‌کدام از
+   id های اعلامی در فهرست تخصص‌ها حاضر نیست */
+const NEED_SPEC_TITLE_RULES: { needRe: RegExp; specRe: RegExp }[] = [
+  { needRe: /بذر/, specRe: /بذر/ },
+  { needRe: /کود|تغذیه/, specRe: /کود|تغذیه/ },
+  { needRe: /سم|آفت|محافظت/, specRe: /سم|آفت|محافظت/ },
+  { needRe: /سوخت/, specRe: /سوخت/ },
+];
+
+/* تخصص پیشنهادی برای یک نیاز — اول مسیر رسمی (کد نیاز → id اعلامی
+   بک‌اند، به شرط حضور در فهرست) و بعد مسیر عنوانی */
+function mappedSpecIdForNeed(
+  needId: string,
+  needList: LookupOption[],
+  specList: LookupOption[],
+): string | null {
+  const need = needList.find((n) => String(n.id) === needId);
+  if (!need) return null;
+  const official = NEED_CODE_TO_SPEC_IDS[need.code];
+  if (official) {
+    const hit = official.find((v) =>
+      specList.some((s) => String(s.id) === String(v)),
+    );
+    if (hit != null) return String(hit);
+  }
+  const rule = NEED_SPEC_TITLE_RULES.find((r) => r.needRe.test(need.title));
+  if (rule) {
+    const hit = specList.find((s) => rule.specRe.test(s.title));
+    if (hit) return String(hit.id);
+  }
+  return null;
+}
+
+/* هم‌گام‌سازی تخصص‌ها با نیازها (گام ۱۲):
+   - تخصص‌های «دستی» (کلیک مستقیم کاربر یا برگشته از پیش‌نویس) همیشه
+     می‌مانند؛
+   - تخصص پیشنهادی هر نیاز انتخاب‌شده اضافه می‌شود (سقف ۵) و با حذفِ
+     نیاز، پیشنهادِ آن هم برداشته می‌شود؛
+   - تخصصی که کاربر خودش حذف کرده (veto) دیگر خودکار برنمی‌گردد */
+function syncSpecsWithNeeds(
+  needs: string[],
+  prevSpecs: string[],
+  manual: ReadonlySet<string>,
+  veto: ReadonlySet<string>,
+  needList: LookupOption[],
+  specList: LookupOption[],
+): string[] {
+  const auto: string[] = [];
+  for (const needId of needs) {
+    const specId = mappedSpecIdForNeed(needId, needList, specList);
+    if (specId && !veto.has(specId) && !auto.includes(specId))
+      auto.push(specId);
+  }
+  const next: string[] = [];
+  for (const s of prevSpecs) {
+    if (manual.has(s) || auto.includes(s)) next.push(s);
+  }
+  for (const a of auto) {
+    if (next.length >= MAX_SPECIALIZATIONS) break;
+    if (!next.includes(a)) next.push(a);
+  }
+  return next.slice(0, MAX_SPECIALIZATIONS);
+}
+
+/* بدنهٔ کامل payload از وضعیت فعلی فرم — گام ۱۲ عین «نمونهٔ payload
+   درست» بک‌اند: lookupId های تکی و specializationLookupIds «عدد»،
+   needLookupIds رشته؛ هویتی در payload نیست و مختصات نامعتبر هرگز
+   ارسال نمی‌شود */
 function buildPayload(form: FormState): SupplyRequestPayload {
   const location = validateFarmLocation(form.latitude, form.longitude);
+  const numOrNull = (v: string): number | null => {
+    if (v === "") return null;
+    const n = Number(v);
+    return Number.isFinite(n) ? n : null;
+  };
   return {
     totalAreaHectares: parseFaNumber(form.totalArea) ?? 0,
     wheatAreaHectares: parseFaNumber(form.wheatArea) ?? 0,
-    landOwnershipLookupId: form.ownershipId || null,
-    varietyId: form.varietyId || null,
+    landOwnershipLookupId: numOrNull(form.ownershipId),
+    varietyId: numOrNull(form.varietyId),
     landAddress: form.landAddress.trim() || null,
-    soilTestStatusLookupId: form.soilTest || null,
-    waterSourceLookupId: form.waterSource || null,
-    waterAccessLookupId: form.waterAccess || null,
-    irrigationTypeLookupId: form.irrigation || null,
+    soilTestStatusLookupId: numOrNull(form.soilTest),
+    waterSourceLookupId: numOrNull(form.waterSource),
+    waterAccessLookupId: numOrNull(form.waterAccess),
+    irrigationTypeLookupId: numOrNull(form.irrigation),
     needLookupIds: form.needs,
     extraNote: form.note.trim() || null,
-    specializationLookupIds: form.specializations,
+    specializationLookupIds: form.specializations
+      .map((s) => Number(s))
+      .filter((n) => Number.isFinite(n)),
     latitude: location.coords?.lat ?? null,
     longitude: location.coords?.lon ?? null,
   };
 }
-
 /* جزئیات پیش‌نویسِ خوانده‌شده از بک → وضعیت فرم (ویرایش مجدد) */
 function detailToForm(d: SupplyRequestDetail): FormState {
   return {
@@ -641,8 +726,16 @@ export default function RequestFormPage({
   /* گام ۱۱ — رفتار خطاها: هایلایت بخش‌ها + قفل فقط‌خواندنی */
   const [specHighlight, setSpecHighlight] = useState(false);
   const [locationHighlight, setLocationHighlight] = useState(false);
+  /* گام ۱۲ — عین پیام خام API زیر بخش خطاخورده (به‌جای متن ساختهٔ فرم) */
+  const [specErrorNote, setSpecErrorNote] = useState<string | null>(null);
+  const [locationErrorNote, setLocationErrorNote] = useState<string | null>(null);
   /* AlreadySubmitted → فرم فقط‌خواندنی می‌شود (fieldset disabled) */
   const [locked, setLocked] = useState(false);
+  /* گام ۱۲ — تخصص‌های «دستی»: کلیک مستقیم کاربر یا برگشته از پیش‌نویس؛
+     این‌ها با تغییر نیازها حذف نمی‌شوند. veto: تخصصی که کاربر خودش حذف
+     کرده و نباید دوباره به‌صورت خودکار انتخاب شود */
+  const manualSpecsRef = useRef<Set<string>>(new Set());
+  const vetoSpecsRef = useRef<Set<string>>(new Set());
   const specRef = useRef<HTMLDivElement | null>(null);
   const locationRef = useRef<HTMLDivElement | null>(null);
 
@@ -729,7 +822,12 @@ export default function RequestFormPage({
             return;
           }
           setRequestId(detail.id);
-          setForm(detailToForm(detail));
+          const restored = detailToForm(detail);
+          /* برگشتی‌های پیش‌نویس «دستی» حساب می‌شوند تا با تغییر
+             نیازها حذف نشوند (گام ۱۲) */
+          manualSpecsRef.current = new Set(restored.specializations);
+          vetoSpecsRef.current = new Set();
+          setForm(restored);
         } else if (state?.activeSubmitted) {
           /* قانون تک‌درخواستی: درخواست ثبت‌شدهٔ فعال دارید →
              درخواست جدید ممنوع؛ فقط پیگیری */
@@ -756,12 +854,19 @@ export default function RequestFormPage({
             return;
           }
           setRequestId(detail.id);
-          setForm(detailToForm(detail));
+          const restored = detailToForm(detail);
+          /* برگشتی‌های پیش‌نویس «دستی» حساب می‌شوند تا با تغییر
+             نیازها حذف نشوند (گام ۱۲) */
+          manualSpecsRef.current = new Set(restored.specializations);
+          vetoSpecsRef.current = new Set();
+          setForm(restored);
         } else {
           /* هیچ درخواست فعالی نیست: پیش‌نویس تازه می‌سازیم تا id داشته باشیم */
           const created = await createSupplyRequest(true);
           if (!alive) return;
           setRequestId(created.id);
+          manualSpecsRef.current = new Set();
+          vetoSpecsRef.current = new Set();
           setForm(EMPTY_FORM);
         }
 
@@ -809,42 +914,63 @@ export default function RequestFormPage({
     setForm((prev) => {
       const has = prev.needs.includes(id);
       if (!has && prev.needs.length >= MAX_NEEDS) return prev; // سقف انتخاب
-      return {
-        ...prev,
-        needs: has ? prev.needs.filter((n) => n !== id) : [...prev.needs, id],
-      };
+      const nextNeeds = has
+        ? prev.needs.filter((n) => n !== id)
+        : [...prev.needs, id];
+      /* گام ۱۲ — تخصص‌ها هم‌معنا با نیازها می‌مانند: پیشنهادهای خودکار
+         اضافه/حذف می‌شوند؛ انتخاب‌های دستی کاربر دست‌نخورده می‌مانند */
+      const nextSpecs = syncSpecsWithNeeds(
+        nextNeeds,
+        prev.specializations,
+        manualSpecsRef.current,
+        vetoSpecsRef.current,
+        needOptions,
+        specOptions,
+      );
+      return { ...prev, needs: nextNeeds, specializations: nextSpecs };
     });
     setSaveState("saving"); // بلافاصله شاخص «در حال ذخیره» می‌شود
   };
-
   /* ── کلیک روی چیپ‌های تخصص موردنیاز — سقف ۵ و بدون تکرار (گام ۱۱) ──
      DuplicateSpecialization/TooManySpecializations با این دو شرط
-     سمت کلاینت رخ نمی‌دهد (بریف بند ۶) */
+     سمت کلاینت رخ نمی‌دهد (بریف بند ۶).
+     گام ۱۲: انتخاب/حذفِ دستی ثبت می‌شود تا هم‌گام‌سازی با نیازها
+     انتخابِ صریح کاربر را پاک نکند */
   const toggleSpec = (id: string) => {
     setSpecHighlight(false); // هایلایت خطای قبلی با اولین تغییر پاک می‌شود
+    setSpecErrorNote(null);
     setForm((prev) => {
       const has = prev.specializations.includes(id); // تکرار ممنوع
-      if (!has && prev.specializations.length >= MAX_SPECIALIZATIONS)
-        return prev; // سقف ۵ انتخاب
+      if (!has) {
+        if (prev.specializations.length >= MAX_SPECIALIZATIONS)
+          return prev; // سقف ۵ انتخاب
+        /* انتخاب دستی کاربر — با تغییر نیازها حذف نمی‌شود */
+        manualSpecsRef.current.add(id);
+        vetoSpecsRef.current.delete(id);
+        return {
+          ...prev,
+          specializations: [...prev.specializations, id],
+        };
+      }
+      /* حذف دستی — دیگر به‌صورت خودکار برنمی‌گردد */
+      manualSpecsRef.current.delete(id);
+      vetoSpecsRef.current.add(id);
       return {
         ...prev,
-        specializations: has
-          ? prev.specializations.filter((s) => s !== id)
-          : [...prev.specializations, id],
+        specializations: prev.specializations.filter((s) => s !== id),
       };
     });
     setSaveState("saving");
   };
-
   /* ── تغییر مختصات مزرعه از پیکر (نقشه/GPS/تایپ) ── */
   const handleLocationChange = (patch: {
     latitude?: string;
     longitude?: string;
   }) => {
     setLocationHighlight(false);
+    setLocationErrorNote(null);
     updateForm(patch);
   };
-
   /* ── رفرش فهرست تخصص‌ها — برای خطای InvalidSpecialization:
      ممکن است lookup ها سمت بک‌اند تغییر کرده باشند؛ فهرست تازه
      می‌آید و انتخاب‌های نامعتبر هرس می‌شوند ── */
@@ -945,18 +1071,21 @@ export default function RequestFormPage({
           case "SupplyRequest.EmptySpecializations":
           case "SupplyRequest.TooManySpecializations":
           case "SupplyRequest.DuplicateSpecialization":
+            setSpecErrorNote(err.message); // عین پیام خام بک‌اند (گام ۱۲)
             setSpecHighlight(true);
             scrollToSection(specRef);
             break;
           case "SupplyRequest.InvalidSpecialization":
             /* فهرست lookup ها ممکن است سمت بک‌اند عوض شده باشد — رفرش */
             void refreshSpecializations();
+            setSpecErrorNote(err.message); // عین پیام خام بک‌اند (گام ۱۲)
             setSpecHighlight(true);
             scrollToSection(specRef);
             break;
           case "SupplyRequest.IncompleteLocation":
           case "SupplyRequest.InvalidLatitude":
           case "SupplyRequest.InvalidLongitude":
+            setLocationErrorNote(err.message); // عین پیام خام بک‌اند (گام ۱۲)
             setLocationHighlight(true);
             scrollToSection(locationRef);
             break;
@@ -1317,7 +1446,8 @@ export default function RequestFormPage({
         >
           <p className="text-[11px] leading-5 text-muted-foreground">
             حداقل یک تخصص الزامی است؛ حداکثر {MAX_SPECIALIZATIONS} مورد از
-            فهرست زیر (بدون تکرار)
+            فهرست زیر (بدون تکرار). تخصص‌های مرتبط با نیازهای انتخابی
+            به‌صورت خودکار انتخاب می‌شوند و می‌توانید تغییرشان دهید
           </p>
           {specOptions.length === 0 ? (
             <p className="text-[11px] text-muted-foreground">
@@ -1377,10 +1507,10 @@ export default function RequestFormPage({
               ? `انتخاب‌شده: ${form.specializations.length} از ${MAX_SPECIALIZATIONS}`
               : "هنوز تخصصی انتخاب نشده است"}
           </p>
-          {specHighlight && (
+          {specErrorNote && (
+            /* گام ۱۲ — عین پیام خام API؛ هیچ متن ساخته‌ای اینجا نیست */
             <p className="text-[11px] font-bold leading-5 text-red-600">
-              انتخاب تخصص موردنیاز الزامی است؛ لطفاً حداقل یک تخصص انتخاب
-              کنید.
+              {specErrorNote}
             </p>
           )}
         </FormSection>
@@ -1409,6 +1539,13 @@ export default function RequestFormPage({
           {locationErrorText && (
             <p className="text-[11px] font-bold leading-5 text-red-600">
               {locationErrorText}
+            </p>
+          )}
+
+          {locationErrorNote && (
+            /* گام ۱۲ — عین پیام خام API برای خطاهای مختصات */
+            <p className="text-[11px] font-bold leading-5 text-red-600">
+              {locationErrorNote}
             </p>
           )}
         </FormSection>
